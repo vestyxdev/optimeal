@@ -1,7 +1,7 @@
 # OFF import – týdenní objemová sklizeň českého trhu z Open Food Facts.
 # Sobota ~04:00 CET: stáhne produkty s tagem en:czech-republic / EAN 859,
 # EAN-shody aktualizuje (makra/vláknina/značka/balení), nové vloží.
-# Idempotentní – reruny neduplikují. OFF throttluje, proto tempo 5 s/stránka.
+# Idempotentní – reruny neduplikují. OFF throttluje, proto tempo 10 s/stránka; 5xx retry s exp. backoffem.
 # Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 name: OFF import
 
@@ -17,7 +17,7 @@ on:
         description: "Max zpracovaných produktů (výchozí bez limitu)"
         required: false
       tempo:
-        description: "Pauza mezi stránkami v sekundách (výchozí 5)"
+        description: "Pauza mezi stránkami v sekundách (výchozí 10)"
         required: false
 
 permissions:
@@ -37,7 +37,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          ARGS="--stranek ${{ github.event.inputs.stranek || '100' }} --tempo ${{ github.event.inputs.tempo || '5' }}"
+          ARGS="--stranek ${{ github.event.inputs.stranek || '100' }} --tempo ${{ github.event.inputs.tempo || '10' }}"
           if [ -n "${{ github.event.inputs.limit }}" ]; then
             ARGS="$ARGS --limit ${{ github.event.inputs.limit }}"
           fi
