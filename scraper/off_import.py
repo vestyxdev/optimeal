@@ -179,10 +179,26 @@ def stahni_stranku(stranka: int) -> list[dict]:
         "json": "1",
         "fields": OFF_FIELDS,
     }
-    r = _req("get", OFF_URL, params=params, timeout=60,
-             headers={"User-Agent": "OptiMeal/1.0 (nutrition import; github/vestyxdev)"})
-    r.raise_for_status()
-    return (r.json() or {}).get("products") or []
+    # OFF throttling guidelines: popisný UA s kontaktem, jinak agresivní 503.
+    ua = {"User-Agent": "OptiMeal/1.0 (https://github.com/vestyxdev/optimeal; sklizeň nutric)"}
+    # 5xx/429 = přetížení OFF: exponenciální backoff v rámci stránky,
+    # teprve po vyčerpání pokusů se stránka počítá jako chyba (strike).
+    posledni: Exception | None = None
+    for pokus in range(4):
+        try:
+            r = _req("get", OFF_URL, params=params, timeout=60, headers=ua)
+            if r.status_code == 429 or r.status_code >= 500:
+                raise requests.HTTPError(f"{r.status_code} od OFF", response=r)
+            r.raise_for_status()
+            return (r.json() or {}).get("products") or []
+        except Exception as e:  # noqa: BLE001 – síťové chyby zkusíme znovu
+            posledni = e
+            if pokus < 3:
+                cekani = 20 * (2 ** pokus)  # 20s, 40s, 80s
+                log.info("Stránka %d: pokus %d selhal (%s), čekám %ds",
+                         stranka, pokus + 1, str(e)[:80], cekani)
+                time.sleep(cekani)
+    raise posledni or RuntimeError("OFF nedostupné")
 
 
 def _hlavicky() -> dict:
