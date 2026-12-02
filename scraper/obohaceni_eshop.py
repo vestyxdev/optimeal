@@ -3,9 +3,11 @@
 OFF name-search pro privátní značky nefunguje (nejsou v korpusu,
 EAN eshopy neposkytují) – oba eshopy ale nutriční tabulku mají:
 
-  Rohlík.cz: GET https://www.rohlik.cz/{productId} – stránka nese
-      embedded JSON "nutritionalValues" s hodnotami za 100 g
-      (energyKCal / protein / carbohydrates / fats / …).
+  Rohlík.cz: GET /api/v1/products/composition?products=id&products=id…
+      – čisté JSON API (nutritionalValues za 100 g včetně vlákniny),
+      dávkově až ~40 produktů na dotaz. POZOR: HTML stránky produktů
+      (rohlik.cz/{id}) Cloudflare z datacenter IP tvrdě blokuje (403),
+      API rodina /api/v1/* prochází – proto enrichment jedině přes ni.
   Košík.cz:  GET /api/front/product/{id} – product.nutritionalValues
       .values (řádky podle názvu) + parameterGroups["Alergeny"].
 
@@ -14,6 +16,10 @@ z Nabidka.extra, backfill z URL obrázku u Rohlíku).
 
 Spouští se po asortimentním scrapu (nové potraviny dostanou makra hned)
 i samostatně:  python -m scraper.obohaceni_eshop --limit 3000 [--dry]
+
+Exit kódy: 0 = OK, 1 = podezřele nízká úspěšnost (blokace/API změna) –
+tiché selhání na zelený checkmark je nepřijatelné, viz prosinec 2026
+(397/400 chyb několik dní bez povšimnutí).
 """
 
 from __future__ import annotations
@@ -33,7 +39,7 @@ from .proxy import aplikuj_proxy
 log = logging.getLogger("scraper.obohaceni_eshop")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
-ROHLIK_URL = "https://www.rohlik.cz"
+ROHLIK_API = "https://www.rohlik.cz/api/v1"
 KOSIK_API = "https://www.kosik.cz/api/front"
 PAUZA = 0.45
 
@@ -59,10 +65,11 @@ KOSIK_RADKY = {
 }
 
 
-def _get(session: requests.Session, url: str, pokusy: int = 3) -> requests.Response | None:
+def _get(session: requests.Session, url: str, pokusy: int = 3,
+         params: list | None = None) -> requests.Response | None:
     for i in range(pokusy):
         try:
-            r = session.get(url, timeout=30)
+            r = session.get(url, params=params, timeout=30)
             if r.status_code in (429, 500, 502, 503, 504):
                 time.sleep(2 + 3 * i)
                 continue
@@ -70,41 +77,6 @@ def _get(session: requests.Session, url: str, pokusy: int = 3) -> requests.Respo
         except requests.RequestException as e:
             log.warning("GET %s selhal (%d. pokus): %s", url, i + 1, e)
             time.sleep(2 + 3 * i)
-    return None
-
-
-def _extrahuj_pole_json(text: str, klic: str) -> list | None:
-    """Vytáhne JSON pole začínající za '"klic":' – bracket matching
-    se stringy, ne regex (uvozovky/hranaté závorky v datech by rozbily
-    non-greedy parsování)."""
-    i = text.find(f'"{klic}"')
-    if i < 0:
-        return None
-    j = text.find("[", i)
-    if j < 0:
-        return None
-    hloubka, ve_stringu, escape = 0, False, False
-    for k in range(j, len(text)):
-        znak = text[k]
-        if ve_stringu:
-            if escape:
-                escape = False
-            elif znak == "\\":
-                escape = True
-            elif znak == '"':
-                ve_stringu = False
-            continue
-        if znak == '"':
-            ve_stringu = True
-        elif znak == "[":
-            hloubka += 1
-        elif znak == "]":
-            hloubka -= 1
-            if hloubka == 0:
-                try:
-                    return json.loads(text[j : k + 1])
-                except json.JSONDecodeError:
-                    return None
     return None
 
 
@@ -116,10 +88,12 @@ def _cislo(v) -> float | None:
         return None
 
 
-def makra_z_rohliku(html: str) -> dict | None:
-    """nutritionalValues[0].values → {kalorie, bilkoviny, sacharidy, tuky}
-    za 100 g. None když pole chybí nebo je prázdné."""
-    pole = _extrahuj_pole_json(html, "nutritionalValues")
+def makra_z_composition(polozka: dict) -> dict | None:
+    """Jedna položka z /api/v1/products/composition → makra za 100 g.
+
+    Oproti starému HTML parsování přibývá vláknina (fiber) – API ji
+    nese přímo. None když nutriční data chybí nebo jsou nesmyslná."""
+    pole = polozka.get("nutritionalValues") or []
     if not pole:
         return None
     values = pole[0].get("values") or {}
@@ -127,17 +101,21 @@ def makra_z_rohliku(html: str) -> dict | None:
     b = _cislo((values.get("protein") or {}).get("amount"))
     s = _cislo((values.get("carbohydrates") or {}).get("amount"))
     t = _cislo((values.get("fats") or {}).get("amount"))
+    v = _cislo((values.get("fiber") or {}).get("amount"))
     if kcal is None and b is None and s is None and t is None:
         return None
     # sanity: za 100 g je kcal ≤ ~900, makra ≤ 100 – mimo to = parse chyba
     if (kcal or 0) > 900 or max(b or 0, s or 0, t or 0) > 100:
         return None
-    return {
+    makra = {
         "kalorie": round(kcal or 0),
         "bilkoviny": b or 0,
         "sacharidy": s or 0,
         "tuky": t or 0,
     }
+    if v is not None:
+        makra["vlaknina"] = v
+    return makra
 
 
 def makra_z_kosiku(produkt: dict) -> tuple[dict | None, list[str]]:
@@ -224,6 +202,35 @@ def _patch(hlavicky: dict, url: str, food_id: str, payload: dict) -> bool:
     return r.ok
 
 
+def _zaloguj_http_chybu(co: str, r: requests.Response | None, ukazano: list[int]) -> None:
+    """První 3 neúspěšné odpovědi vypiš celé (status+body) – bez toho se
+    blokace/změny API poznají až po týdnech tichého hoření."""
+    if ukazano[0] >= 3:
+        return
+    ukazano[0] += 1
+    if r is None:
+        log.warning("%s: žádná odpověď (všechny pokusy selhaly)", co)
+    else:
+        log.warning("%s: HTTP %d – %s", co, r.status_code, r.text[:200])
+
+
+def _uloz(stat: dict, stat_key: str, hlavicky: dict, url: str,
+          f: dict, makra: dict, alergeny: list[str], dry: bool) -> None:
+    if dry:
+        log.info("[dry] %s: %s", f["nazev"][:50], makra)
+        stat[stat_key] += 1
+        return
+    payload = dict(makra)
+    if alergeny:
+        payload["alergeny"] = alergeny
+    if _patch(hlavicky, url, f["id"], payload):
+        stat[stat_key] += 1
+        if alergeny:
+            stat["alergeny"] += 1
+    else:
+        stat["chyby"] += 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=500)
@@ -244,64 +251,96 @@ def main() -> int:
     aplikuj_proxy(session, "obohaceni_eshop")
 
     stat = {"rohlik": 0, "kosik": 0, "bez_dat": 0, "chyby": 0, "alergeny": 0}
-    for i, f in enumerate(kandidati):
+    pokuseno = {"rohlik": 0, "kosik": 0}
+    ukazano = [0]
+
+    rohlik_kand = []
+    kosik_kand = []
+    for f in kandidati:
         eid = str(f.get("externi_id") or "").strip()
         zdroj = (f.get("zdroj") or "").lower()
         if not eid:
             stat["chyby"] += 1
-            continue
-        if "rohl" in zdroj:
-            r = _get(session, f"{ROHLIK_URL}/{eid}")
-            if r is None or not r.ok:
-                stat["chyby"] += 1
-                time.sleep(PAUZA)
-                continue
-            makra = makra_z_rohliku(r.text)
-            alergeny: list[str] = []
-            stat_key = "rohlik"
+        elif "rohl" in zdroj:
+            rohlik_kand.append((f, eid))
         elif "košík" in zdroj or "kosik" in zdroj:
-            r = _get(session, f"{KOSIK_API}/product/{eid}")
-            if r is None or not r.ok:
-                stat["chyby"] += 1
-                time.sleep(PAUZA)
-                continue
-            try:
-                produkt = r.json().get("product") or {}
-            except json.JSONDecodeError:
-                stat["chyby"] += 1
-                time.sleep(PAUZA)
-                continue
-            makra, alergeny = makra_z_kosiku(produkt)
-            stat_key = "kosik"
+            kosik_kand.append((f, eid))
         else:
             stat["chyby"] += 1
-            continue
 
+    # --- Rohlík: dávkové composition API (jeden dotaz = až 40 produktů) ---
+    DAVKA = 40
+    for i in range(0, len(rohlik_kand), DAVKA):
+        davka = rohlik_kand[i : i + DAVKA]
+        pokuseno["rohlik"] += len(davka)
+        r = _get(session, f"{ROHLIK_API}/products/composition",
+                 params=[("products", eid) for _, eid in davka])
+        if r is None or not r.ok:
+            _zaloguj_http_chybu("rohlík composition", r, ukazano)
+            stat["chyby"] += len(davka)
+            time.sleep(PAUZA)
+            continue
+        try:
+            data = r.json()
+        except json.JSONDecodeError:
+            log.warning("rohlík composition: nevalidní JSON")
+            stat["chyby"] += len(davka)
+            time.sleep(PAUZA)
+            continue
+        podle_id = {str(p.get("productId")): p for p in data if isinstance(p, dict)}
+        for f, eid in davka:
+            polozka = podle_id.get(eid)
+            makra = makra_z_composition(polozka) if polozka else None
+            if makra is None:
+                stat["bez_dat"] += 1
+            else:
+                _uloz(stat, "rohlik", hlavicky, url, f, makra, [], args.dry)
+        if (i + len(davka)) % 200 < DAVKA:
+            log.info("…rohlík %d/%d (ok %d, bez dat %d, chyby %d)",
+                     i + len(davka), len(rohlik_kand),
+                     stat["rohlik"], stat["bez_dat"], stat["chyby"])
+        time.sleep(PAUZA)
+
+    # --- Košík: per-produkt JSON API ---
+    for i, (f, eid) in enumerate(kosik_kand):
+        pokuseno["kosik"] += 1
+        r = _get(session, f"{KOSIK_API}/product/{eid}")
+        if r is None or not r.ok:
+            _zaloguj_http_chybu("košík product", r, ukazano)
+            stat["chyby"] += 1
+            time.sleep(PAUZA)
+            continue
+        try:
+            produkt = r.json().get("product") or {}
+        except json.JSONDecodeError:
+            stat["chyby"] += 1
+            time.sleep(PAUZA)
+            continue
+        makra, alergeny = makra_z_kosiku(produkt)
         if makra is None:
             stat["bez_dat"] += 1
         else:
-            if args.dry:
-                log.info("[dry] %s ← %s: %s", f["nazev"][:50], eid, makra)
-                stat[stat_key] += 1
-            else:
-                payload = dict(makra)
-                if alergeny:
-                    payload["alergeny"] = alergeny
-                if _patch(hlavicky, url, f["id"], payload):
-                    stat[stat_key] += 1
-                    if alergeny:
-                        stat["alergeny"] += 1
-                else:
-                    stat["chyby"] += 1
+            _uloz(stat, "kosik", hlavicky, url, f, makra, alergeny, args.dry)
         if (i + 1) % 50 == 0:
-            log.info("…%d/%d (rohlík %d, košík %d, bez dat %d, chyby %d)",
-                     i + 1, len(kandidati), stat["rohlik"], stat["kosik"],
-                     stat["bez_dat"], stat["chyby"])
+            log.info("…košík %d/%d (ok %d, chyby %d)",
+                     i + 1, len(kosik_kand), stat["kosik"], stat["chyby"])
         time.sleep(PAUZA)
 
-    log.info("Hotovo: rohlík %d, košík %d, alergeny %d, bez dat %d, chyby %d",
-             stat["rohlik"], stat["kosik"], stat["alergeny"],
-             stat["bez_dat"], stat["chyby"])
+    log.info("Hotovo: rohlík %d/%d, košík %d/%d, alergeny %d, bez dat %d, chyby %d",
+             stat["rohlik"], pokuseno["rohlik"], stat["kosik"], pokuseno["kosik"],
+             stat["alergeny"], stat["bez_dat"], stat["chyby"])
+
+    # pojistka proti tichému selhání: december 2026 – 397/400 chyb několik
+    # dní se zeleným checkmarkem. Úspěšnost <10 % = blokace nebo změna API,
+    # a to musí být vidět jako červený běh, ne poznámka v logu.
+    celkem_pokuseno = pokuseno["rohlik"] + pokuseno["kosik"]
+    celkem_ok = stat["rohlik"] + stat["kosik"]
+    if celkem_pokuseno > 10 and celkem_ok / celkem_pokuseno < 0.10:
+        log.error(
+            "PODEZŘELE NÍZKÁ ÚSPĚŠNOST: %d/%d obohaceno (%.0f%%) – pravděpodobná "
+            "blokace datacenter IP nebo změna API. Běh končí chybou, ať je to vidět.",
+            celkem_ok, celkem_pokuseno, 100 * celkem_ok / celkem_pokuseno)
+        return 1
     return 0
 
 
