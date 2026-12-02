@@ -17,8 +17,7 @@ from scraper.retailers.rohlik import (
 )
 from scraper.obohaceni_eshop import (
     makra_z_kosiku,
-    makra_z_rohliku,
-    _extrahuj_pole_json,
+    makra_z_composition,
 )
 from scraper.obohaceni_puvodni import bezna_z_detailu
 
@@ -122,14 +121,21 @@ class TestKosikProdukt(unittest.TestCase):
 
 # --- obohaceni_eshop: parsování nutric z eshopových zdrojů ---
 
-ROHLIK_HTML = (
-    '<html><script>{"a":1,"nutritionalValues":[{"productId":1456109,'
-    '"portion":"100 g","values":{"energyKJ":{"amount":1305,"unit":"kJ"},'
-    '"energyKCal":{"amount":312,"unit":"kCal"},"fats":{"amount":5.6,'
-    '"unit":"g"},"carbohydrates":{"amount":53.7,"unit":"g"},'
-    '"protein":{"amount":9.9,"unit":"g"}}}],"ingredients":[{"title":'
-    '"Pšeničná mouka [a]"}]}</script></html>'
-)
+ROHLIK_COMPOSITION = {
+    "productId": 1456109,
+    "nutritionalValues": [{
+        "productId": 1456109,
+        "portion": "100 g",
+        "values": {
+            "energyKJ": {"amount": 1305, "unit": "kJ"},
+            "energyKCal": {"amount": 312, "unit": "kCal"},
+            "fats": {"amount": 5.6, "unit": "g"},
+            "carbohydrates": {"amount": 53.7, "unit": "g"},
+            "protein": {"amount": 9.9, "unit": "g"},
+            "fiber": {"amount": 2.3, "unit": "g"},
+        },
+    }],
+}
 
 KOSIK_PRODUKT = {
     "id": 714376,
@@ -155,29 +161,29 @@ KOSIK_PRODUKT = {
 }
 
 
-class TestExtrahujPole(unittest.TestCase):
-    def test_bracket_matching_s_uvozovkami(self):
-        # "]" uvnitř stringu nesmí ukončit pole
-        pole = _extrahuj_pole_json('{"x":[{"t":"a]b"}]}', "x")
-        self.assertEqual(pole, [{"t": "a]b"}])
-
-    def test_chybejici_klic_none(self):
-        self.assertIsNone(_extrahuj_pole_json('{"a":1}', "x"))
-
-
-class TestMakraRohlik(unittest.TestCase):
+class TestMakraComposition(unittest.TestCase):
     def test_nutritional_values(self):
-        m = makra_z_rohliku(ROHLIK_HTML)
+        m = makra_z_composition(ROHLIK_COMPOSITION)
+        self.assertEqual(m, {"kalorie": 312, "bilkoviny": 9.9,
+                             "sacharidy": 53.7, "tuky": 5.6, "vlaknina": 2.3})
+
+    def test_bez_vlakny_nepropadne(self):
+        # fiber je nullable – chybějící klíč nesmí rozbít zbytek
+        import copy
+        c = copy.deepcopy(ROHLIK_COMPOSITION)
+        del c["nutritionalValues"][0]["values"]["fiber"]
+        m = makra_z_composition(c)
         self.assertEqual(m, {"kalorie": 312, "bilkoviny": 9.9,
                              "sacharidy": 53.7, "tuky": 5.6})
 
     def test_bez_dat_none(self):
-        self.assertIsNone(makra_z_rohliku("<html>no data</html>"))
+        self.assertIsNone(makra_z_composition({"productId": 1}))
+        self.assertIsNone(makra_z_composition({"nutritionalValues": []}))
 
     def test_sanity_mez(self):
         # nesmyslná hodnota (>900 kcal/100g) se odmítne jako parse chyba
-        html = '"nutritionalValues":[{"values":{"energyKCal":{"amount":5000}}}]'
-        self.assertIsNone(makra_z_rohliku(html))
+        c = {"nutritionalValues": [{"values": {"energyKCal": {"amount": 5000}}}]}
+        self.assertIsNone(makra_z_composition(c))
 
 
 class TestMakraKosik(unittest.TestCase):
