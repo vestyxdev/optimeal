@@ -118,9 +118,21 @@ export function DenikZapis({
     };
   }, [naZavreni]);
 
+  // varování „bez nutric" jen jednou za session sheetu – spamovat toastem
+  // při každé přidané položce by uživatele jen otrávilo
+  const varovanBezNutric = useRef(false);
+
   const pridej = (id: string) => {
     const p = potraviny.find((x) => x.id === id);
     if (!p) return;
+    // poctivě: neobohacená potravina (kalorie=0) se započítá s 0 kcal –
+    // bez varování by uživatel nevěděl, že příjem je podhodnocený
+    if (p.kalorie <= 0 && !varovanBezNutric.current) {
+      varovanBezNutric.current = true;
+      toast.warning(
+        "Potravina zatím nemá nutriční data – do příjmu se započítá s 0 kcal, dokud se nedoplní.",
+      );
+    }
     setPolozky((stare) => [
       ...stare,
       {
@@ -311,10 +323,17 @@ export function DenikZapis({
                   <MiniaturaPotraviny obrazek={p.obrazek} velikost="size-14" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-base font-bold text-fg">{p.nazev}</p>
-                    <p className="text-xs tabular-nums text-muted">
-                      {formatujKcal(m.kalorie)} kcal · B {formatujMakro(m.bilkoviny)} · S{" "}
-                      {formatujMakro(m.sacharidy)} · T {formatujMakro(m.tuky)}
-                    </p>
+                    {p.kalorie > 0 ? (
+                      <p className="text-xs tabular-nums text-muted">
+                        {formatujKcal(m.kalorie)} kcal · B {formatujMakro(m.bilkoviny)} · S{" "}
+                        {formatujMakro(m.sacharidy)} · T {formatujMakro(m.tuky)}
+                      </p>
+                    ) : (
+                      // nuly jako „0 kcal" by lhaly – data se zatím doplňují
+                      <p className="text-xs font-medium text-warning">
+                        bez nutric – započítá se 0 kcal
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"

@@ -152,4 +152,23 @@ describe("DenikZapis", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(zavri).toHaveBeenCalled();
   });
+
+  it("potravina bez nutric ukáže poctivý štítek místo lživých nul", () => {
+    const SKU: PolozkaVyberu = {
+      id: "sku-id",
+      nazev: "Rohlík proteinový vanilka 500 g",
+      kalorie: 0,
+      bilkoviny: 0,
+      sacharidy: 0,
+      tuky: 0,
+      aktualniCena: 0,
+      sleva: false,
+      baleniG: 500,
+    };
+    vykresli({ potraviny: [SKU] });
+    fireEvent.click(screen.getByText("test-pridej"));
+    // žádné „0 kcal · B 0…" – poctivé označení místo něj
+    expect(screen.queryByText(/0 kcal · B 0/)).toBeNull();
+    expect(screen.getByText("bez nutric – započítá se 0 kcal")).toBeTruthy();
+  });
 });
