@@ -48,6 +48,24 @@ class TestDedupe(unittest.TestCase):
         ]
         self.assertEqual(hledej_duplicity(data, 0.75), [])
 
+    def test_ostatni_kategorie_neblokuje_merge(self):
+        # 'ostatni' = absence informace (OFF import nekategorizuje), ne
+        # skutečný signál – jinak se seed/OFF páry nikdy nesloučí
+        data = [
+            p("1", "Kofola bez cukru", kategorie="napoje"),
+            p("2", "Kofola bez cukru", kategorie="ostatni", ean="8594003843914"),
+        ]
+        vys = hledej_duplicity(data, 0.75)
+        self.assertEqual(len(vys), 1)
+        self.assertEqual(vys[0]["keeper_id"], "2")  # EAN strana přežije
+
+    def test_dve_razne_neostatni_kategorie_stale_blokuji(self):
+        data = [
+            p("1", "Kofola bez cukru", kategorie="napoje"),
+            p("2", "Kofola bez cukru", kategorie="sladke"),
+        ]
+        self.assertEqual(hledej_duplicity(data, 0.75), [])
+
     def test_ignoruje_ruzne_znacky(self):
         data = [
             p("1", "Mléko trvanlivé", znacka="Madeta"),
