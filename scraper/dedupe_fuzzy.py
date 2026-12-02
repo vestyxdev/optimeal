@@ -133,7 +133,12 @@ def hledej_duplicity(potraviny: list[dict], prah: float) -> list[dict]:
                 # Různé EANy = různé produkty, i kdyby se jmenovaly podobně
                 if a.get("ean") and b.get("ean") and a["ean"] != b["ean"]:
                     continue
-                if (a.get("kategorie") or "") != (b.get("kategorie") or ""):
+                # Různé kategorie = různé produkty, ale 'ostatni' je absence
+                # informace (OFF import nekategorizuje), ne skutečný signál –
+                # seed/OFF páry by se jinak nikdy nesloučily ('kofola bez
+                # cukru': seed-napoje 'napoje' vs OFF 'ostatni', prosinec 2026)
+                ka, kb = a.get("kategorie") or "", b.get("kategorie") or ""
+                if ka != kb and ka != "ostatni" and kb != "ostatni":
                     continue
                 # Různé značky = různé produkty
                 if a.get("znacka") and b.get("znacka") and norm(a["znacka"]) != norm(b["znacka"]):
