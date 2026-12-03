@@ -180,7 +180,7 @@ def stahni_stranku(stranka: int) -> list[dict]:
         "fields": OFF_FIELDS,
     }
     # OFF throttling guidelines: popisný UA s kontaktem, jinak agresivní 503.
-    ua = {"User-Agent": "OptiMeal/1.0 (https://github.com/vestyxdev/optimeal; sklizeň nutric)"}
+    ua = {"User-Agent": "OptiMeal/1.0 (https://github.com/vestyxdev/optimeal; sklizen nutric)"}
     # 5xx/429 = přetížení OFF: exponenciální backoff v rámci stránky,
     # teprve po vyčerpání pokusů se stránka počítá jako chyba (strike).
     posledni: Exception | None = None
