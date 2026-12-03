@@ -160,7 +160,12 @@ def makra_z_kosiku(produkt: dict) -> tuple[dict | None, list[str]]:
 
 
 def _kandidati(hlavicky: dict, url: str, limit: int) -> list[dict]:
-    """Potraviny z eshopů bez makr, které mají externi_id."""
+    """Potraviny z eshopů bez makr, které mají externi_id.
+
+    Vyřazuje řádky s bez_nutric_at mladším 90 dnů – produkty bez zveřejněné
+    nutriční tabulky by jinak žraly dávkové sloty v každém běhu donekonečna."""
+    from datetime import datetime, timedelta, timezone
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
     kandidati: list[dict] = []
     offset = 0
     while len(kandidati) < limit:
@@ -173,6 +178,7 @@ def _kandidati(hlavicky: dict, url: str, limit: int) -> list[dict]:
                 "kalorie": "eq.0",
                 "externi_id": "not.is.null",
                 "zdroj": "like.eshop:*",
+                "or": f"(bez_nutric_at.is.null,bez_nutric_at.lt.{cutoff})",
                 "order": "vytvoreno.desc",
                 "offset": offset,
                 "limit": min(1000, limit - len(kandidati)),
@@ -200,6 +206,16 @@ def _patch(hlavicky: dict, url: str, food_id: str, payload: dict) -> bool:
     if not r.ok:
         log.warning("PATCH %s → %d %s", food_id, r.status_code, r.text[:200])
     return r.ok
+
+
+def _oznac_bez_nutric(hlavicky: dict, url: str, food_id: str, dry: bool) -> None:
+    """Produkt nutriční data nezveřejňuje – zapamatovat timestamp, aby
+    nežral dávkové sloty v každém dalším běhu (retry až za 90 dní)."""
+    if dry:
+        return
+    from datetime import datetime, timezone
+    _patch(hlavicky, url, food_id,
+           {"bez_nutric_at": datetime.now(timezone.utc).isoformat()})
 
 
 def _zaloguj_http_chybu(co: str, r: requests.Response | None, ukazano: list[int]) -> None:
@@ -293,6 +309,7 @@ def main() -> int:
             makra = makra_z_composition(polozka) if polozka else None
             if makra is None:
                 stat["bez_dat"] += 1
+                _oznac_bez_nutric(hlavicky, url, f["id"], args.dry)
             else:
                 _uloz(stat, "rohlik", hlavicky, url, f, makra, [], args.dry)
         if (i + len(davka)) % 200 < DAVKA:
@@ -319,6 +336,7 @@ def main() -> int:
         makra, alergeny = makra_z_kosiku(produkt)
         if makra is None:
             stat["bez_dat"] += 1
+            _oznac_bez_nutric(hlavicky, url, f["id"], args.dry)
         else:
             _uloz(stat, "kosik", hlavicky, url, f, makra, alergeny, args.dry)
         if (i + 1) % 50 == 0:
