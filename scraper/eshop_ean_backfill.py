@@ -98,11 +98,28 @@ def main(argv: list[str] | None = None) -> int:
     session.headers.update(UA)
     aplikuj_proxy(session, "eshop_ean_backfill")
 
-    stav = {"rohlik": 0, "kosik": 0, "bez_ean": 0, "chyb": 0}
+    stav = {"rohlik": 0, "kosik": 0, "bez_ean": 0, "chyb": 0, "slouceno": 0}
 
     def patch(fid: str, ean: str) -> bool:
+        """ux_foods_ean je unique – když EAN už drží jiný řádek (typicky OFF
+        s nutrikami), eshop řádek se s ním musí SLOUČIT, ne patchnout.
+        Keeper = eshop řádek (externi_id kontinuita scraperu; 0074 přenese
+        nutriky). Jinak prostý patch."""
         if args.dry_run:
             return True
+        q = _req("get", f"{url}/rest/v1/foods", headers=hlavicky,
+                 params={"select": "id", "ean": f"eq.{ean}", "id": f"neq.{fid}",
+                         "limit": 1}, timeout=30)
+        if q.ok and q.json():
+            r = _req("post", f"{url}/rest/v1/rpc/sluc_potraviny", headers=hlavicky,
+                     json={"keeper": fid, "loser": q.json()[0]["id"]}, timeout=30)
+            if r.ok:
+                with zamek:
+                    stav["slouceno"] += 1
+                return True
+            with zamek:
+                stav["chyb"] += 1
+            return False
         r = _req("patch", f"{url}/rest/v1/foods", headers=hlavicky,
                  params={"id": f"eq.{fid}"}, json={"ean": ean}, timeout=30)
         return r.ok
@@ -190,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         list(pool.map(zpracuj_kosik, kosik))
     log.info("…kosik hotovo")
 
-    log.info("HOTOVO: rohlik %(rohlik)d · kosik %(kosik)d · bez ean %(bez_ean)d · chyby %(chyb)d", stav)
+    log.info("HOTOVO: rohlik %(rohlik)d · kosik %(kosik)d · slouceno %(slouceno)d · slouceno %(slouceno)d · bez ean %(bez_ean)d · chyby %(chyb)d", stav)
     return 0
 
 
