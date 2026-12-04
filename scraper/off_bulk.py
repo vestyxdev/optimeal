@@ -244,6 +244,10 @@ def parsuj_bulk(p: dict) -> dict | None:
         "tuky": round(t, 2),
         "kalorie": round(kcal, 2),
         "vlaknina": round(nutri["vlaknina"], 2) if nutri.get("vlaknina") is not None else None,
+        # cukry/sul VŽDY přítomné (i None) – PostgREST batch insert vyžaduje
+        # uniformní klíče, jinak celá dávka 400
+        "cukry": round(nutri["cukry"], 2) if nutri.get("cukry") is not None else None,
+        "sul": round(nutri["sul"], 2) if nutri.get("sul") is not None else None,
         "bezna_cena": CENA_REF[kat],
         "baleni_g": gramy,
         "baleni_label": label,
@@ -255,10 +259,6 @@ def parsuj_bulk(p: dict) -> dict | None:
         "schvaleno": True,
         "_completeness": p.get("completeness"),  # jen pro statistiky, neukládá se
     }
-    if nutri.get("cukry") is not None:
-        radek["cukry"] = round(nutri["cukry"], 2)
-    if nutri.get("sul") is not None:
-        radek["sul"] = round(nutri["sul"], 2)
     return radek
 
 
