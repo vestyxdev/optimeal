@@ -72,7 +72,7 @@ def _cislo(v: object) -> float | None:
 
 def _kategorie(nazev: str) -> str:
     n = _norm(nazev)
-    if re.search(r"(energy|cola|pepsi|kofola|fanta|sprite|tonic|dzus|juice|nektar|ice tea|"
+    if re.search(r"(energy|\bcola\b|pepsi|kofola|fanta|sprite|tonic|dzus|juice|nektar|ice tea|"
                  r"mineralka|mattoni|voda|napoj|drink|pivo|radler|beer|cider|kefir|ice coffee)", n):
         return "napoje"
     if re.search(r"(jogurt|tvaroh|syr|sýr|mleko|mléko|smetana|maslo|máslo|skyr|kefir|pudink|"

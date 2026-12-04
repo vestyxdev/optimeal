@@ -39,3 +39,6 @@ data/katalog_snapshot.json
 
 # dočasné skripty a audit nástroje
 scripts/_tmp_*
+
+# OFF bulk dump cache (8 GB parquet + extraction)
+.cache/

@@ -1,7 +1,10 @@
-# OFF import – týdenní objemová sklizeň českého trhu z Open Food Facts.
-# Sobota ~04:00 CET: stáhne produkty s tagem en:czech-republic / EAN 859,
-# EAN-shody aktualizuje (makra/vláknina/značka/balení), nové vloží.
-# Idempotentní – reruny neduplikují. OFF throttluje, proto tempo 10 s/stránka; 5xx retry s exp. backoffem.
+# OFF import – týdenní objemová sklizeň českého/slovenského trhu z Open Food Facts.
+# Sobota ~04:00 CET: BULK import z oficiálního parquet dumpu (HuggingFace
+# openfoodfacts/product-database) – REST stránkování je mrtvé, OFF vrací 401
+# z datacenter IP (prosinec 2026). DuckDB vyfiltruje CZ/SK/859/858/retail řádky,
+# python validace (sanity maker, kcal odchylka), batch insert s checkpointy.
+# Idempotentní: existující EAN/názvy se přeskakují (retail/curated priorita),
+# reruny neduplikují, JSONL cache zrychlí opravné běhy.
 # Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 name: OFF import
 
@@ -10,14 +13,11 @@ on:
     - cron: "0 3 * * 6"  # sobota ~04:00 CET
   workflow_dispatch:
     inputs:
-      stranek:
-        description: "Max stránek OFF, 200 produktů/stránka (výchozí 100)"
-        required: false
       limit:
         description: "Max zpracovaných produktů (výchozí bez limitu)"
         required: false
-      tempo:
-        description: "Pauza mezi stránkami v sekundách (výchozí 10)"
+      batch:
+        description: "Velikost insert dávky (výchozí 500)"
         required: false
 
 permissions:
@@ -37,11 +37,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          ARGS="--stranek ${{ github.event.inputs.stranek || '100' }} --tempo ${{ github.event.inputs.tempo || '10' }}"
+          ARGS="--batch ${{ github.event.inputs.batch || '500' }}"
           if [ -n "${{ github.event.inputs.limit }}" ]; then
             ARGS="$ARGS --limit ${{ github.event.inputs.limit }}"
           fi
-          python -m scraper.off_import $ARGS
+          python -m scraper.off_bulk $ARGS
           # medián reálných pozorování zlepší referenční ceny položek bez živé ceny
           python -m scraper.obnov_ceny
-          # dedupe běží odděleně (dedupe.yml) – nesmí být rukojmím OFF výpadků
+          # dedupe běží odděleně (dedupe.yml) – nesmí být rukojmím výpadků
