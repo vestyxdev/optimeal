@@ -107,52 +107,88 @@ def main(argv: list[str] | None = None) -> int:
                  params={"id": f"eq.{fid}"}, json={"ean": ean}, timeout=30)
         return r.ok
 
-    # rohlik davkove
+    # rohlik davkove, paralelne – composition API odpovida ~14 s/davku,
+    # sekvenčne by 8k řádků trvalo hodinu; 5 vláken s vlastní session
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
     DAVKA = 40
-    for i in range(0, len(rohlik), DAVKA):
-        d = rohlik[i:i + DAVKA]
-        r = _get(session, f"{ROHLIK_API}/products/composition",
+    zamek = threading.Lock()
+    hotovo = [0]
+
+    def zpracuj_davku(d: list) -> None:
+        s = requests.Session()
+        s.headers.update(UA)
+        aplikuj_proxy(s, "eshop_ean_backfill")
+        r = _get(s, f"{ROHLIK_API}/products/composition",
                  params=[("products", eid) for _, eid in d])
         if r is None or not r.ok:
-            stav["chyb"] += len(d)
-            time.sleep(PAUZA)
-            continue
+            with zamek:
+                stav["chyb"] += len(d)
+            return
         try:
             data = r.json()
         except json.JSONDecodeError:
-            stav["chyb"] += len(d)
-            continue
+            with zamek:
+                stav["chyb"] += len(d)
+            return
         podle = {str(p.get("productId")): p for p in data if isinstance(p, dict)}
         for f, eid in d:
             pol = podle.get(eid) or {}
             ean = str(pol.get("ean") or "").strip()
-            if ean and patch(f["id"], ean):
-                stav["rohlik"] += 1
-            else:
-                stav["bez_ean"] += 1
-        if (i + DAVKA) % 400 < DAVKA:
-            log.info("…rohlik %d/%d (ean %d)", i + DAVKA, len(rohlik), stav["rohlik"])
-        time.sleep(PAUZA)
-
-    # kosik jednotlive
-    for idx, (f, eid) in enumerate(kosik):
-        r = _get(session, f"https://www.kosik.cz/api/front/product/{eid}")
-        if r is not None and r.ok:
-            try:
-                s = json.dumps(r.json())
-                import re
-                m = re.search(r'"ean"\s*:\s*"(\d{8,14})"', s)
-                if m and patch(f["id"], m.group(1)):
-                    stav["kosik"] += 1
+            ok = bool(ean) and patch(f["id"], ean)
+            with zamek:
+                if ok:
+                    stav["rohlik"] += 1
                 else:
                     stav["bez_ean"] += 1
+        with zamek:
+            hotovo[0] += len(d)
+            if hotovo[0] % 400 < DAVKA:
+                log.info("…rohlik %d/%d (ean %d)", hotovo[0], len(rohlik), stav["rohlik"])
+
+    davky = [rohlik[i:i + DAVKA] for i in range(0, len(rohlik), DAVKA)]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(zpracuj_davku, davky))
+
+    # kosik jednotlive, paralelne – product API je per-produkt
+    import re
+
+    def zpracuj_kosik(feid) -> None:
+        f, eid = feid
+        s = requests.Session()
+        s.headers.update(UA)
+        aplikuj_proxy(s, "eshop_ean_backfill")
+        r = _get(s, f"https://www.kosik.cz/api/front/product/{eid}")
+        ok = False
+        if r is not None and r.ok:
+            try:
+                m = re.search(r'"ean"\s*:\s*"(\d{8,14})"', json.dumps(r.json()))
+                if m:
+                    ok = patch(f["id"], m.group(1))
+                    if not ok:
+                        with zamek:
+                            stav["chyb"] += 1
+                        return
+                else:
+                    with zamek:
+                        stav["bez_ean"] += 1
+                    return
             except json.JSONDecodeError:
-                stav["chyb"] += 1
+                with zamek:
+                    stav["chyb"] += 1
+                return
         else:
-            stav["chyb"] += 1
-        if (idx + 1) % 100 == 0:
-            log.info("…kosik %d/%d", idx + 1, len(kosik))
-        time.sleep(PAUZA)
+            with zamek:
+                stav["chyb"] += 1
+            return
+        with zamek:
+            if ok:
+                stav["kosik"] += 1
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(zpracuj_kosik, kosik))
+    log.info("…kosik hotovo")
 
     log.info("HOTOVO: rohlik %(rohlik)d · kosik %(kosik)d · bez ean %(bez_ean)d · chyby %(chyb)d", stav)
     return 0
