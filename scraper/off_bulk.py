@@ -64,6 +64,33 @@ NUTRI_MAP = {
     "salt": "sul",
 }
 
+# OFF categories_tags → naše taxonomie (primární signál; název-regex jen fallback).
+# Tagy jsou hierarchické, stačí substring shoda.
+KAT_TAG_MAP = [
+    ("mlecne_vyrobky", ("en:dairies", "en:fermented-milk", "en:cheeses", "en:yogurts",
+                        "en:butters", "en:creams", "en:quark", "en:milks")),
+    ("maso_ryby", ("en:meats", "en:seafood", "en:fishes", "en:sausages", "en:pate",
+                   "en:smoked", "en:poultry")),
+    ("ovoce_zelenina", ("en:fruits", "en:vegetables", "en:fresh-plant")),
+    ("peckoviny_obily", ("en:breads", "en:cereals-and-their-products", "en:breakfast-cereals",
+                         "en:bakery", "en:flours", "en:muesli")),
+    ("suchary_testoviny", ("en:pastas", "en:rices", "en:legumes", "en:noodles", "en:couscous",
+                           "en:biscuits", "en:crackers")),
+    ("napoje", ("en:beverages", "en:waters", "en:juices", "en:sodas", "en:beers",
+                "en:wines", "en:energy-drinks", "en:teas", "en:coffees")),
+]
+
+
+def _kategorie_z_tagu(categories_tags: object) -> str | None:
+    if not isinstance(categories_tags, list):
+        return None
+    tagy = " ".join(str(t) for t in categories_tags)
+    for kat, prefixy in KAT_TAG_MAP:
+        if any(p in tagy for p in prefixy):
+            return kat
+    return None
+
+
 EXTRACT_SQL = """
 copy (
   select
@@ -208,7 +235,7 @@ def parsuj_bulk(p: dict) -> dict | None:
     if not (8 <= len(ean) <= 14 and ean.isdigit()):
         return None
     gramy, label = _baleni(p.get("quantity"))
-    kat = _kategorie(nazev)
+    kat = _kategorie_z_tagu(p.get("categories_tags")) or _kategorie(nazev)
     radek = {
         "nazev": nazev[:200],
         "kategorie": kat,
