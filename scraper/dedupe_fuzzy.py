@@ -1,13 +1,13 @@
-﻿"""Fuzzy dedupe katalogu potravin.
+"""Fuzzy dedupe katalogu potravin.
 
-Detekce bÄ›ĹľĂ­ v Pythonu (token-blocking + trigramovĂˇ Jaccard podobnost),
-samotnĂ© slouÄŤenĂ­ provede DB funkce ``sluc_potraviny`` atomicky.
+Detekce běží v Pythonu (token-blocking + trigramová Jaccard podobnost),
+samotné sloučení provede DB funkce ``sluc_potraviny`` atomicky.
 
-ReĹľimy:
+Režimy:
   python -m scraper.dedupe_fuzzy            # dry-run report do dedupe_pary.json
   python -m scraper.dedupe_fuzzy --pruh 0.75
 
-Merge pak provede node skript (service role / pĹ™Ă­mĂ© PG), viz README vĂ˝stupu.
+Merge pak provede node skript (service role / přímé PG), viz README výstupu.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ STOP_SLOVA = {"a", "s", "v", "z", "na", "do", "bio", "the", "of"}
 
 
 def norm(text: str) -> str:
-    """Diakritika pryÄŤ, lowercase, jen alfanumerika + mezery."""
+    """Diakritika pryč, lowercase, jen alfanumerika + mezery."""
     t = unicodedata.normalize("NFKD", text)
     t = "".join(c for c in t if not unicodedata.combining(c))
     t = t.lower()
@@ -49,11 +49,11 @@ CISLA_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
 
 def cisla(text: str) -> list[str]:
-    """Multiset ÄŤĂ­sel v nĂˇzvu (normalizovanĂ˝ desetinnĂ˝ formĂˇt).
+    """Multiset čísel v názvu (normalizovaný desetinný formát).
 
-    â€žSmetana 15 %" vs â€ž16 %" = jinĂ© produkty, i kdyĹľ je nĂˇzev jinak stejnĂ˝.
-    Velikosti balenĂ­ se pĹ™ed volĂˇnĂ­m typicky uĹľ odstranily (VELIKOST_RE),
-    takĹľe zbylĂ© ÄŤĂ­slice jsou tuky/procenta/druhovĂ© oznaÄŤenĂ­.
+    „Smetana 15 %" vs „16 %" = jiné produkty, i když je název jinak stejný.
+    Velikosti balení se před voláním typicky už odstranily (VELIKOST_RE),
+    takže zbylé číslice jsou tuky/procenta/druhové označení.
     """
     return sorted(c.replace(",", ".") for c in CISLA_RE.findall(text))
 
@@ -65,7 +65,7 @@ def jaccard(a: set[str], b: set[str]) -> float:
 
 
 def nacti_potraviny(url: str, klic: str) -> list[dict]:
-    """VĹˇechny potraviny pĹ™es REST strĂˇnkovĂˇnĂ­ (jen potĹ™ebnĂ© sloupce)."""
+    """Všechny potraviny přes REST stránkování (jen potřebné sloupce)."""
     h = {"apikey": klic, "Authorization": f"Bearer {klic}"}
     vse: list[dict] = []
     offset = 0
@@ -74,7 +74,7 @@ def nacti_potraviny(url: str, klic: str) -> list[dict]:
             f"{url}/rest/v1/foods",
             headers=h,
             params={
-                "select": "id,nazev,kategorie,ean,znacka,obrazek,baleni_g,alergeny,kalorie",
+                "select": "id,nazev,kategorie,ean,znacka,obrazek,baleni_g,alergeny,kalorie,zdroj",
                 "order": "id",
                 "offset": offset,
                 "limit": 1000,
@@ -91,12 +91,17 @@ def nacti_potraviny(url: str, klic: str) -> list[dict]:
 
 
 def skore_keepera(p: dict) -> float:
-    """VyĹˇĹˇĂ­ = kompletnÄ›jĹˇĂ­ zĂˇznam, kterĂ˝ mĂˇ pĹ™eĹľĂ­t."""
+    """Vyšší = kompletnější záznam, který má přežít."""
     s = 0.0
-    # Nutriky jsou nejcennÄ›jĹˇĂ­ â€“ sluc_potraviny je nepĹ™enĂˇĹˇĂ­, takĹľe Ĺ™Ăˇdek
-    # s makry musĂ­ bĂ˝t keeper, jinak nutriÄŤnĂ­ data zanikajĂ­ s loserem
+    # Nutriky jsou nejcennější – řádek s makry musí být keeper, jinak by
+    # nutriční data zanikla s loserem (0074 už je přenáší, ale jen když
+    # keeper nemá žádná – pořád je lepší zachovat originál).
     if (p.get("kalorie") or 0) > 0:
         s += 5.0
+    # Eshop řádky drží externi_id vazbu – když zemřou v merge, příští scrape
+    # je zase vloží jako nové a dedupe by je slučoval donekonečna (churn).
+    if (p.get("zdroj") or "").startswith("eshop:"):
+        s += 6.0
     if p.get("ean"):
         s += 2.0
     if p.get("obrazek"):
@@ -105,15 +110,15 @@ def skore_keepera(p: dict) -> float:
         s += 1.0
     if p.get("baleni_g"):
         s += 0.5
-    # KratĹˇĂ­ nĂˇzev = mĂ©nÄ› â€žokecĂˇvanĂ˝" duplicitnĂ­ Ĺ™Ăˇdek
+    # Kratší název = méně „okecávaný" duplicitní řádek
     s -= len(p["nazev"]) / 200.0
     return s
 
 
 def hledej_ean_duplicity(potraviny: list[dict]) -> list[dict]:
-    """ĹĂˇdky sdĂ­lejĂ­cĂ­ stejnĂ˝ validnĂ­ EAN jsou tentĂ˝Ĺľ fyzickĂ˝ produkt,
-    i kdyby se nĂˇzvy liĹˇily (eshop 'Kofola Original 2l' vs OFF 'Kofola').
-    Keeper = nejkompletnÄ›jĹˇĂ­ Ĺ™Ăˇdek skupiny, ostatnĂ­ se slouÄŤĂ­ do nÄ›j."""
+    """Řádky sdílející stejný validní EAN jsou tentýž fyzický produkt,
+    i kdyby se názvy lišily (eshop 'Kofola Original 2l' vs OFF 'Kofola').
+    Keeper = nejkompletnější řádek skupiny, ostatní se sloučí do něj."""
     podle_ean: dict[str, list[dict]] = {}
     for p in potraviny:
         ean = (p.get("ean") or "").strip()
@@ -140,13 +145,13 @@ def hledej_ean_duplicity(potraviny: list[dict]) -> list[dict]:
 
 
 def hledej_duplicity(potraviny: list[dict], prah: float) -> list[dict]:
-    """Token-blocking: kandidĂˇti sdĂ­lĂ­ aspoĹ jeden vĂ˝znamnĂ˝ token; potvrdĂ­ je
-    trigramovĂˇ podobnost normalizovanĂ©ho nĂˇzvu bez velikostnĂ­ch pĹ™Ă­domkĹŻ.
-    PĹ™edhodĂ­ exact-EAN pĂˇry â€“ stejnĂ˝ kĂłd znamenĂˇ tentĂ˝Ĺľ produkt vĹľdy."""
+    """Token-blocking: kandidáti sdílí aspoň jeden významný token; potvrdí je
+    trigramová podobnost normalizovaného názvu bez velikostních přídomků.
+    Předhodí exact-EAN páry – stejný kód znamená tentýž produkt vždy."""
     index: dict[str, list[int]] = {}
     for i, p in enumerate(potraviny):
-        # set(): opakovanĂ˝ token v nĂˇzvu (â€žRice â€¦ rice bar") by jinak
-        # zaindexoval Ĺ™Ăˇdek dvakrĂˇt a spĂˇroval ho sĂˇm se sebou
+        # set(): opakovaný token v názvu („Rice … rice bar") by jinak
+        # zaindexoval řádek dvakrát a spároval ho sám se sebou
         for t in set(tokeny(p["nazev"])):
             index.setdefault(t, []).append(i)
 
@@ -155,7 +160,7 @@ def hledej_duplicity(potraviny: list[dict], prah: float) -> list[dict]:
     duplicity: list[dict] = []
 
     for token, idxs in index.items():
-        if len(idxs) > 300:  # pĹ™Ă­liĹˇ obecnĂ˝ token ('mleko' apod.) â€“ ĹľĂˇdnĂ˝ signĂˇl
+        if len(idxs) > 300:  # příliš obecný token ('mleko' apod.) – žádný signál
             continue
         for x in range(len(idxs)):
             for y in range(x + 1, len(idxs)):
@@ -164,20 +169,20 @@ def hledej_duplicity(potraviny: list[dict], prah: float) -> list[dict]:
                     continue
                 videni.add((i, j))
                 a, b = potraviny[i], potraviny[j]
-                # RĹŻznĂ© EANy = rĹŻznĂ© produkty, i kdyby se jmenovaly podobnÄ›
+                # Různé EANy = různé produkty, i kdyby se jmenovaly podobně
                 if a.get("ean") and b.get("ean") and a["ean"] != b["ean"]:
                     continue
-                # RĹŻznĂ© kategorie = rĹŻznĂ© produkty, ale 'ostatni' je absence
-                # informace (OFF import nekategorizuje), ne skuteÄŤnĂ˝ signĂˇl â€“
-                # seed/OFF pĂˇry by se jinak nikdy neslouÄŤily ('kofola bez
+                # Různé kategorie = různé produkty, ale 'ostatni' je absence
+                # informace (OFF import nekategorizuje), ne skutečný signál –
+                # seed/OFF páry by se jinak nikdy nesloučily ('kofola bez
                 # cukru': seed-napoje 'napoje' vs OFF 'ostatni', prosinec 2026)
                 ka, kb = a.get("kategorie") or "", b.get("kategorie") or ""
                 if ka != kb and ka != "ostatni" and kb != "ostatni":
                     continue
-                # RĹŻznĂ© znaÄŤky = rĹŻznĂ© produkty
+                # Různé značky = různé produkty
                 if a.get("znacka") and b.get("znacka") and norm(a["znacka"]) != norm(b["znacka"]):
                     continue
-                # RĹŻznĂˇ ÄŤĂ­sla mimo velikost balenĂ­ (tuk %, druhovĂ© oznaÄŤenĂ­) = jinĂ˝ produkt
+                # Různá čísla mimo velikost balení (tuk %, druhové označení) = jiný produkt
                 if cisla(VELIKOST_RE.sub(" ", a["nazev"])) != cisla(VELIKOST_RE.sub(" ", b["nazev"])):
                     continue
                 sim = jaccard(tri[i], tri[j])
@@ -196,7 +201,7 @@ def hledej_duplicity(potraviny: list[dict], prah: float) -> list[dict]:
 
 
 def _nacti_env() -> None:
-    """LokĂˇlnĂ­ .env / .env.local (v CI jdou promÄ›nnĂ© z prostĹ™edĂ­)."""
+    """Lokální .env / .env.local (v CI jdou proměnné z prostředí)."""
     for f in (".env.local", ".env"):
         try:
             with open(f, encoding="utf-8-sig") as fh:
@@ -232,8 +237,8 @@ def main() -> int:
 
     duplicity = hledej_duplicity(potraviny, args.pruh)
     ean_pary = hledej_ean_duplicity(potraviny)
-    # exact-EAN pĂˇry majĂ­ pĹ™ednost; kaĹľdĂ˝ loser smĂ­ bĂ˝t slouÄŤen jen jednou
-    # (po prvnĂ­m merge Ĺ™Ăˇdek zanikĂˇ, druhĂ˝ pokus by skonÄŤil chybou)
+    # exact-EAN páry mají přednost; každý loser smí být sloučen jen jednou
+    # (po prvním merge řádek zaniká, druhý pokus by skončil chybou)
     videni_loseri: set[str] = set()
     vsechny: list[dict] = []
     for d in ean_pary + duplicity:
