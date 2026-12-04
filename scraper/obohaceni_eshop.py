@@ -307,9 +307,19 @@ def main() -> int:
         for f, eid in davka:
             polozka = podle_id.get(eid)
             makra = makra_z_composition(polozka) if polozka else None
-            if makra is None:
+            # composition API vrací i EAN – klíč pro join s OFF řádky (ceny↔nutriky)
+            ean = (polozka or {}).get("ean")
+            if ean and not f.get("ean"):
+                makra = dict(makra) if makra else {}
+                makra["ean"] = str(ean).strip() or None
+                if not makra.get("ean"):
+                    makra.pop("ean", None)
+            if makra is None or not any(k in makra for k in ("kalorie", "bilkoviny")):
                 stat["bez_dat"] += 1
-                _oznac_bez_nutric(hlavicky, url, f["id"], args.dry)
+                if makra and makra.get("ean"):
+                    _patch(hlavicky, url, f["id"], {"ean": makra["ean"]})
+                else:
+                    _oznac_bez_nutric(hlavicky, url, f["id"], args.dry)
             else:
                 _uloz(stat, "rohlik", hlavicky, url, f, makra, [], args.dry)
         if (i + len(davka)) % 200 < DAVKA:

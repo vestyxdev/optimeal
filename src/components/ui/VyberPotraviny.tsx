@@ -2,8 +2,8 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Apple, Barcode, Beef, ChevronDown, Cookie, Milk, Package, Plus,
-  Search, Star, Tag, History, TriangleAlert, Wheat, X,
+  Apple, Barcode, Beef, Candy, ChevronDown, Cookie, CupSoda, Milk, Package, Pizza, Plus,
+  Search, Soup, Star, Tag, History, TriangleAlert, Wheat, X,
 } from "lucide-react";
 import { MiniaturaPotraviny } from "@/components/ui/MiniaturaPotraviny";
 import { podporujeSkenovaniKodu, SkenovaniEan } from "@/components/potraviny/SkenovaniEan";
@@ -60,6 +60,10 @@ const KATEGORIE_VYBER: Record<string, { nazev: string; ikona: typeof Package }> 
   peckoviny_obily: { nazev: "Pečivo", ikona: Wheat },
   ovoce_zelenina: { nazev: "Ovoce a zelenina", ikona: Apple },
   suchary_testoviny: { nazev: "Suchary a těstoviny", ikona: Cookie },
+  napoje: { nazev: "Nápoje", ikona: CupSoda },
+  sladkosti_snacky: { nazev: "Sladkosti a snacky", ikona: Candy },
+  omacky_prisady: { nazev: "Omáčky a přísady", ikona: Soup },
+  hotova_jidla: { nazev: "Hotová jídla", ikona: Pizza },
   ostatni: { nazev: "Ostatní", ikona: Package },
 };
 
