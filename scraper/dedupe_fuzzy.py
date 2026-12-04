@@ -106,9 +106,39 @@ def skore_keepera(p: dict) -> float:
     return s
 
 
+def hledej_ean_duplicity(potraviny: list[dict]) -> list[dict]:
+    """Řádky sdílející stejný validní EAN jsou tentýž fyzický produkt,
+    i kdyby se názvy lišily (eshop 'Kofola Original 2l' vs OFF 'Kofola').
+    Keeper = nejkompletnější řádek skupiny, ostatní se sloučí do něj."""
+    podle_ean: dict[str, list[dict]] = {}
+    for p in potraviny:
+        ean = (p.get("ean") or "").strip()
+        if len(ean) < 8 or not ean.isdigit() or set(ean) == {"0"}:
+            continue
+        podle_ean.setdefault(ean, []).append(p)
+
+    duplicity: list[dict] = []
+    for ean, skupina in podle_ean.items():
+        if len(skupina) < 2:
+            continue
+        skupina.sort(key=skore_keepera, reverse=True)
+        keeper = skupina[0]
+        for loser in skupina[1:]:
+            duplicity.append({
+                "keeper_id": keeper["id"],
+                "keeper_nazev": keeper["nazev"],
+                "loser_id": loser["id"],
+                "loser_nazev": loser["nazev"],
+                "podobnost": 1.0,
+                "token": f"ean:{ean}",
+            })
+    return duplicity
+
+
 def hledej_duplicity(potraviny: list[dict], prah: float) -> list[dict]:
     """Token-blocking: kandidáti sdílí aspoň jeden významný token; potvrdí je
-    trigramová podobnost normalizovaného názvu bez velikostních přídomků."""
+    trigramová podobnost normalizovaného názvu bez velikostních přídomků.
+    Předhodí exact-EAN páry – stejný kód znamená tentýž produkt vždy."""
     index: dict[str, list[int]] = {}
     for i, p in enumerate(potraviny):
         # set(): opakovaný token v názvu („Rice … rice bar") by jinak
@@ -197,6 +227,18 @@ def main() -> int:
     print(f"nacteno {len(potraviny)} potravin, hledam duplicity (prah {args.pruh})...", file=sys.stderr)
 
     duplicity = hledej_duplicity(potraviny, args.pruh)
+    ean_pary = hledej_ean_duplicity(potraviny)
+    # exact-EAN páry mají přednost; každý loser smí být sloučen jen jednou
+    # (po prvním merge řádek zaniká, druhý pokus by skončil chybou)
+    videni_loseri: set[str] = set()
+    vsechny: list[dict] = []
+    for d in ean_pary + duplicity:
+        if d["loser_id"] in videni_loseri or d["keeper_id"] in videni_loseri:
+            continue
+        videni_loseri.add(d["loser_id"])
+        vsechny.append(d)
+    print(f"exact-EAN paru: {len(ean_pary)}, celkem po deduplikaci loseru: {len(vsechny)}", file=sys.stderr)
+    duplicity = vsechny
     Path(args.vystup).write_text(json.dumps(duplicity, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"nalezeno {len(duplicity)} paru -> {args.vystup}", file=sys.stderr)
     for d in duplicity[:15]:

@@ -78,6 +78,21 @@ KAT_TAG_MAP = [
                            "en:biscuits", "en:crackers")),
     ("napoje", ("en:beverages", "en:waters", "en:juices", "en:sodas", "en:beers",
                 "en:wines", "en:energy-drinks", "en:teas", "en:coffees")),
+    # rozšířené kategorie (0073) – pořadí v listu = priorita, obecnější tagy
+    # (snacks, plant-based-foods) záměrně až za specifickými
+    ("sladkosti_snacky", ("en:sweet-snacks", "en:confectioneries", "en:chocolates",
+                          "en:chocolate-candies", "en:cocoa-and-its-products",
+                          "en:ice-creams", "en:frozen-desserts", "en:salty-snacks",
+                          "en:desserts", "en:bars", "en:snacks")),
+    ("omacky_prisady", ("en:condiments", "en:sauces", "en:spreads", "en:sweet-spreads",
+                        "en:plant-based-spreads", "en:salted-spreads", "en:sweeteners",
+                        "en:fats", "en:vegetable-fats", "en:vegetable-oils",
+                        "en:olive-tree-products", "en:nuts-and-their-products")),
+    ("hotova_jidla", ("en:meals", "en:pizzas-pies-and-quiches", "en:frozen-foods",
+                      "en:breakfasts", "en:appetizers", "en:meat-alternatives",
+                      "en:meat-analogues")),
+    ("mlecne_vyrobky", ("en:eggs",)),
+    ("peckoviny_obily", ("en:cereals-and-potatoes",)),
 ]
 
 

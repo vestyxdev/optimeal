@@ -1,8 +1,8 @@
 ﻿import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Apple, Beef, Carrot, Check, Cookie, CupSoda, Milk, Package, Pencil, Plus,
-  ScanBarcode, Search, Sparkles, Star, Tag, Trash2, TriangleAlert, Wheat, X,
+  Apple, Beef, Candy, Carrot, Check, Cookie, CupSoda, Milk, Package, Pencil, Pizza, Plus,
+  ScanBarcode, Search, Soup, Sparkles, Star, Tag, Trash2, TriangleAlert, Wheat, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
@@ -52,6 +52,9 @@ const KATEGORIE: Record<string, string> = {
   peckoviny_obily: "Pečivo a obiloviny",
   suchary_testoviny: "Suchary a těstoviny",
   napoje: "Nápoje",
+  sladkosti_snacky: "Sladkosti a snacky",
+  omacky_prisady: "Omáčky a přísady",
+  hotova_jidla: "Hotová jídla",
   ostatni: "Ostatní",
 };
 
@@ -89,6 +92,9 @@ const KATEGORIE_IKONY: Record<string, typeof Apple> = {
   peckoviny_obily: Wheat,
   suchary_testoviny: Cookie,
   napoje: CupSoda,
+  sladkosti_snacky: Candy,
+  omacky_prisady: Soup,
+  hotova_jidla: Pizza,
   ostatni: Package,
 };
 
