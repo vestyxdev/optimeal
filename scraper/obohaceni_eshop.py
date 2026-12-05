@@ -174,7 +174,7 @@ def _kandidati(hlavicky: dict, url: str, limit: int) -> list[dict]:
             f"{url}/rest/v1/foods",
             headers=hlavicky,
             params={
-                "select": "id,nazev,externi_id,zdroj",
+                "select": "id,nazev,externi_id,zdroj,ean",
                 "kalorie": "eq.0",
                 "externi_id": "not.is.null",
                 "zdroj": "like.eshop:*",
@@ -230,6 +230,16 @@ def _zaloguj_http_chybu(co: str, r: requests.Response | None, ukazano: list[int]
         log.warning("%s: HTTP %d – %s", co, r.status_code, r.text[:200])
 
 
+def _sluc(hlavicky: dict, url: str, keeper: str, loser: str) -> bool:
+    """Sloučí cizí řádek (typicky OFF s nutrikami) do eshop řádku přes RPC.
+    Keeper = eshop řádek kvůli externi_id kontinuitě scraperu."""
+    r = _req("post", f"{url}/rest/v1/rpc/sluc_potraviny", headers=hlavicky,
+             json={"keeper": keeper, "loser": loser}, timeout=30)
+    if not r.ok:
+        log.warning("sluc %s <= %s: %d %s", keeper, loser, r.status_code, r.text[:150])
+    return r.ok
+
+
 def _uloz(stat: dict, stat_key: str, hlavicky: dict, url: str,
           f: dict, makra: dict, alergeny: list[str], dry: bool) -> None:
     if dry:
@@ -266,7 +276,7 @@ def main() -> int:
     session.headers.update(UA)
     aplikuj_proxy(session, "obohaceni_eshop")
 
-    stat = {"rohlik": 0, "kosik": 0, "bez_dat": 0, "chyby": 0, "alergeny": 0}
+    stat = {"rohlik": 0, "kosik": 0, "bez_dat": 0, "chyby": 0, "alergeny": 0, "slouceno": 0}
     pokuseno = {"rohlik": 0, "kosik": 0}
     ukazano = [0]
 
@@ -304,24 +314,46 @@ def main() -> int:
             time.sleep(PAUZA)
             continue
         podle_id = {str(p.get("productId")): p for p in data if isinstance(p, dict)}
+
+        # Dávková kontrola EAN kolizí: ux_foods_ean je unique – když EAN už
+        # drží jiný řádek (typicky OFF s nutrikami), patch by ztroskotal na
+        # 23505 a zabavil by i zápis makr. Místo toho řádek sloučíme
+        # (keeper = eshop řádek kvůli externi_id kontinuitě) – merge přenese
+        # nutriky i ceny a EAN se uvolní pro čistý patch.
+        eany_davky = [str((podle_id.get(eid) or {}).get("ean") or "").strip() for _, eid in davka]
+        eany_davky = [e for e in eany_davky if e]
+        kolize: dict[str, str] = {}
+        if eany_davky and not args.dry:
+            qr = _req("get", f"{url}/rest/v1/foods", headers=hlavicky,
+                      params={"select": "id,ean",
+                              "ean": "in.(" + ",".join(sorted(set(eany_davky))) + ")"},
+                      timeout=30)
+            if qr.ok:
+                kolize = {r["ean"]: r["id"] for r in qr.json()}
+
         for f, eid in davka:
             polozka = podle_id.get(eid)
             makra = makra_z_composition(polozka) if polozka else None
             # composition API vrací i EAN – klíč pro join s OFF řádky (ceny↔nutriky)
-            ean = (polozka or {}).get("ean")
-            if ean and not f.get("ean"):
-                makra = dict(makra) if makra else {}
-                makra["ean"] = str(ean).strip() or None
-                if not makra.get("ean"):
-                    makra.pop("ean", None)
-            if makra is None or not any(k in makra for k in ("kalorie", "bilkoviny")):
+            ean = str((polozka or {}).get("ean") or "").strip() or None
+            ean_cisty = bool(ean) and not f.get("ean")
+            if ean_cisty and kolize.get(ean) and kolize[ean] != f["id"]:
+                if _sluc(hlavicky, url, f["id"], kolize[ean]):
+                    stat["slouceno"] += 1
+                else:
+                    stat["chyby"] += 1
+                    ean_cisty = False  # merge selhal – ean nechat stranou, jinak patch 23505
+            payload: dict = dict(makra) if makra else {}
+            if ean_cisty:
+                payload["ean"] = ean
+            if not makra:
                 stat["bez_dat"] += 1
-                if makra and makra.get("ean"):
-                    _patch(hlavicky, url, f["id"], {"ean": makra["ean"]})
+                if ean_cisty:
+                    _patch(hlavicky, url, f["id"], {"ean": ean})
                 else:
                     _oznac_bez_nutric(hlavicky, url, f["id"], args.dry)
             else:
-                _uloz(stat, "rohlik", hlavicky, url, f, makra, [], args.dry)
+                _uloz(stat, "rohlik", hlavicky, url, f, payload, [], args.dry)
         if (i + len(davka)) % 200 < DAVKA:
             log.info("…rohlík %d/%d (ok %d, bez dat %d, chyby %d)",
                      i + len(davka), len(rohlik_kand),

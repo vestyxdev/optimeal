@@ -1,12 +1,12 @@
-# OFF obohacení – týdenní hloubková projížďka katalogu.
-# Neděle ~06:00 CET: projede neschválené potraviny i schválené
-# s kalorie=0 a doplní makra/EAN/obrázky/alergeny z Open Food Facts.
+# OFF obohacení – eshop část denně (dávkové composition API je lehké,
+# backlog ~4k řádků by týdenním tempem nedošel do konce), hloubková
+# OFF projížďka katalogu zůstává nedělní.
 # Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 name: OFF obohacení
 
 on:
   schedule:
-    - cron: "0 5 * * 0"  # neděle ~06:00 CET
+    - cron: "0 4 * * *"  # denně ~05:00 CET
   workflow_dispatch:
     inputs:
       limit:
@@ -37,6 +37,8 @@ jobs:
           if [ "$ZDROJ" != "off" ]; then
             python -m scraper.obohaceni_eshop --limit ${{ github.event.inputs.limit || '1500' }}
           fi
-          if [ "$ZDROJ" != "eshop" ]; then
+          # Hloubková OFF projížďka jen v neděli (nebo při ručním spuštění) –
+          # je těžká a eshop backlog má prioritu
+          if [ "$ZDROJ" != "eshop" ] && { [ "$(date +%u)" = "7" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; }; then
             python -m scraper.obohaceni --vse --limit ${{ github.event.inputs.limit || '1500' }}
           fi
