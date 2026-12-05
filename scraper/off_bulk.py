@@ -411,7 +411,10 @@ def main(argv: list[str] | None = None) -> int:
         "vloženo %(vlozeno)d · skip EAN %(skip_ean)d · skip název %(skip_nazev)d · chyby %(chyb)d",
         stav,
     )
-    return 0 if stav["chyb"] == 0 else 1
+    # jednotlivé vadné řádky jsou v bulk datech normální šum (fallback insert
+    # je zkusil a zahodil) – nesmí shodit workflow krok, za kterým běží
+    # obnov_ceny. Systémová chyba (síť, schema) vyprodukuje stovky.
+    return 0 if stav["chyb"] <= 25 else 1
 
 
 if __name__ == "__main__":
