@@ -37,8 +37,8 @@ jobs:
           if [ "$ZDROJ" != "off" ]; then
             python -m scraper.obohaceni_eshop --limit ${{ github.event.inputs.limit || '1500' }}
           fi
-          # Hloubková OFF projížďka jen v neděli (nebo při ručním spuštění) –
-          # je těžká a eshop backlog má prioritu
-          if [ "$ZDROJ" != "eshop" ] && { [ "$(date +%u)" = "7" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; }; then
-            python -m scraper.obohaceni --vse --limit ${{ github.event.inputs.limit || '1500' }}
-          fi
+          # Hloubková OFF projížďka (obohaceni --vse) byla odstraněna 2026-12-05:
+          # na 91k katalogu nikdy nedoběhla (2× timeout přesně na 3h), retry-pool
+          # poisoned (vytvoreno.asc = stejná hlava fronty každý týden), schvaleno
+          # frontend nefiltruje (write-only flag) a nutriky pokryje bulk import
+          # lépe. Plně redundantní – eshop enrichment zůstává jediným zdrojem.
