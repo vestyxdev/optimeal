@@ -263,7 +263,7 @@ def parsuj_bulk(p: dict) -> dict | None:
         # uniformní klíče, jinak celá dávka 400
         "cukry": round(nutri["cukry"], 2) if nutri.get("cukry") is not None else None,
         "sul": round(nutri["sul"], 2) if nutri.get("sul") is not None else None,
-        "bezna_cena": CENA_REF[kat],
+        "bezna_cena": CENA_REF.get(kat, CENA_REF["ostatni"]),  # defenzivně – nová kategorie nesmí shodit import
         "baleni_g": gramy,
         "baleni_label": label,
         "ean": ean,

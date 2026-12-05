@@ -55,6 +55,8 @@ CENA_REF = {
     "maso_ryby": 12.0, "mlecne_vyrobky": 8.0, "ovoce_zelenina": 6.0,
     "peckoviny_obily": 6.0, "suchary_testoviny": 6.0, "napoje": 4.0,
     "ostatni": 8.0,
+    # rozšířené kategorie (0073) – bez nich import padal KeyError
+    "sladkosti_snacky": 15.0, "omacky_prisady": 10.0, "hotova_jidla": 12.0,
 }
 
 
