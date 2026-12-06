@@ -395,11 +395,11 @@ def main() -> int:
     # a to musí být vidět jako červený běh, ne poznámka v logu.
     celkem_pokuseno = pokuseno["rohlik"] + pokuseno["kosik"]
     celkem_ok = stat["rohlik"] + stat["kosik"]
-    if celkem_pokuseno > 10 and celkem_ok / celkem_pokuseno < 0.10:
+    if celkem_pokuseno > 10 and stat["chyby"] / celkem_pokuseno > 0.5:
         log.error(
-            "PODEZŘELE NÍZKÁ ÚSPĚŠNOST: %d/%d obohaceno (%.0f%%) – pravděpodobná "
+            "PODEZŘELE VYSOKÁ CHYBOVOST: %d/%d chyb (%.0f%%) – pravděpodobná "
             "blokace datacenter IP nebo změna API. Běh končí chybou, ať je to vidět.",
-            celkem_ok, celkem_pokuseno, 100 * celkem_ok / celkem_pokuseno)
+            stat["chyby"], celkem_pokuseno, 100 * stat["chyby"] / celkem_pokuseno)
         return 1
     return 0
 
