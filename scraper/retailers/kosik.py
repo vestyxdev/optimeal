@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from .base import BaseScraper, Nabidka, ceny_na_100g, gramaje_z_nazvu
+from ..kategorie_mapa import kategorie_z_leafu, slug_na_leaf_nazev
 
 log = logging.getLogger("scraper.kosik")
 
@@ -42,7 +43,7 @@ TOP_SLUGY = {
     "c898-mlecne-a-chlazene": "mlecne_vyrobky",
     "c1211-trvanlive": "ostatni",
     "c1083-mrazene": "ostatni",
-    "c1107-napoje": "ostatni",
+    "c1107-napoje": "napoje",
     "c36779-zdravi-a-zivotni-styl": "ostatni",
     # nepotravinové topy – leaf se nestahuje (drogerie by zakládala
     # "potraviny" jako prací gel v potravinovém katalogu)
@@ -279,12 +280,13 @@ class KosikScraper(BaseScraper):
         for slug, kat in sorted(leaf.items()):
             self._leaf_chyba = False
             n = 0
+            kat_final = kategorie_z_leafu(slug_na_leaf_nazev(slug)) or kat
             for p in self._produkty_leaf(slug):
                 pid = p.get("id")
                 if pid in videni:
                     continue
                 videni.add(pid)
-                nab = nabidka_z_produktu(p, kat)
+                nab = nabidka_z_produktu(p, kat_final)
                 if nab:
                     self.fetched = True
                     self.nalezeno += 1

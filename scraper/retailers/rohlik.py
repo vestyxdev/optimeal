@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from .base import BaseScraper, Nabidka, gramaje_z_nazvu
+from ..kategorie_mapa import kategorie_z_leafu
 
 log = logging.getLogger("scraper.rohlik")
 
@@ -38,6 +39,16 @@ MAX_KARTY_NA_DOTAZ = 80   # query-string limit, držíme rezervu
 # strom kategorií je ~statický, BFS přes ~1 500 uzlů trvá ~15 min –
 # leaf seznam se proto cachuje na disk a obnovuje max 1× týdně
 STROM_CACHE = Path(__file__).with_name("rohlik_strom.json")
+LEAF_NAZVY_CACHE = Path(__file__).with_name("rohlik_leaf_nazvy.json")
+
+
+def _nazvy_leafu() -> dict[int, str]:
+    try:
+        return {int(k): v for k, v in
+                json.loads(LEAF_NAZVY_CACHE.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError):
+        return {}
+
 STROM_CACHE_STARI = 7 * 86400
 
 TOP_KATEGORIE = {
@@ -67,7 +78,7 @@ TOP_MAPA = {
     300105000: "mlecne_vyrobky",
     300106000: "ostatni",
     300107000: "ostatni",
-    300108000: "ostatni",
+    300108000: "napoje",
     300109000: "ostatni",
     300112393: "ostatni",
     300121429: "ostatni",
@@ -270,13 +281,16 @@ class RohlikScraper(BaseScraper):
         self.leaf_celkem = len(leaf_top)
         log.info("%s: %d leaf kategorií k průchodu", self.obchod, len(leaf_top))
         videni: set[int] = set()
+        nazvy = _nazvy_leafu()
         for cid, top in sorted(leaf_top.items()):
             self._leaf_chyba = False
             ids = [x for x in self._ids_kategorie(cid) if x not in videni]
             videni.update(ids)
             n = 0
+            kat = (kategorie_z_leafu(nazvy.get(cid, ""))
+                   or TOP_MAPA.get(top, "ostatni"))
             for karta in self._karty(ids):
-                nab = nabidka_z_karty(karta, TOP_MAPA.get(top, "ostatni"))
+                nab = nabidka_z_karty(karta, kat)
                 if nab:
                     self.fetched = True
                     self.nalezeno += 1
