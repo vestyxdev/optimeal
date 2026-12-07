@@ -1,6 +1,6 @@
 """Testy leaf→taxonomie classifieru – precision-first pravidla."""
 
-from scraper.kategorie_mapa import kategorie_z_leafu, slug_na_leaf_nazev
+from scraper.retailers.kategorie_mapa import kategorie_z_leafu, slug_na_leaf_nazev
 
 
 def test_zakladni_trefy():

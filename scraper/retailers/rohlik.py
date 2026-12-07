@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from .base import BaseScraper, Nabidka, gramaje_z_nazvu
-from ..kategorie_mapa import kategorie_z_leafu
+from .kategorie_mapa import kategorie_z_leafu
 
 log = logging.getLogger("scraper.rohlik")
 

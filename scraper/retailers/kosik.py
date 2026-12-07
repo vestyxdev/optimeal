@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from .base import BaseScraper, Nabidka, ceny_na_100g, gramaje_z_nazvu
-from ..kategorie_mapa import kategorie_z_leafu, slug_na_leaf_nazev
+from .kategorie_mapa import kategorie_z_leafu, slug_na_leaf_nazev
 
 log = logging.getLogger("scraper.kosik")
 
