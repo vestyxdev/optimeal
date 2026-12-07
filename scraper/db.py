@@ -147,7 +147,7 @@ class SupabaseWriter:
             offset = 0
             while True:
                 davka = self._get(
-                    "foods", "id,nazev,ean,baleni_g,obrazek,externi_id",
+                    "foods", "id,nazev,ean,baleni_g,obrazek,externi_id,kategorie",
                     offset=offset, limit=1000,
                 )
                 self._potraviny.extend(davka)
@@ -416,6 +416,9 @@ class SupabaseWriter:
                 eid = self._externi_id(nabidka)
                 if eid:
                     patch["externi_id"] = eid
+            if (nabidka.kategorie and nabidka.kategorie != "ostatni"
+                    and p.get("kategorie") in (None, "ostatni")):
+                patch["kategorie"] = nabidka.kategorie
         if not patch:
             return
         try:
@@ -578,6 +581,7 @@ class SupabaseWriter:
                 fid = r.json()[0]["id"]
                 # novinka v cache – další stejnojmenné nabídky se spárují
                 nova = {"id": fid, "nazev": radka["nazev"], "ean": n.ean,
+                        "kategorie": radka["kategorie"],
                         "baleni_g": n.gramy, "obrazek": n.obrazek,
                         "externi_id": radka["externi_id"]}
                 self._potraviny.append(nova)
