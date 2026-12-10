@@ -6,6 +6,7 @@ import { Input, Label } from "@/components/ui/Input";
 import { useAuth } from "@/lib/auth";
 import { useTitulek } from "@/lib/titulky";
 import { AuthShell } from "@/components/layout/AuthShell";
+import { TlacitkoZnovuOvereni } from "@/components/auth/TlacitkoZnovuOvereni";
 
 /** Registrace e-mailem a heslem (Supabase Auth). */
 export function Registrace() {
@@ -53,6 +54,13 @@ export function Registrace() {
           Účet pro <strong>{email.trim()}</strong> je vytvořený. Poslali jsme vám
           potvrzovací odkaz – po kliknutí se můžete přihlásit.
         </p>
+        <div className="mt-4">
+          <TlacitkoZnovuOvereni email={email.trim()} />
+          <p className="mt-2 text-xs text-muted">
+            E-mail nedorazil? Podívejte se do spamu – a pozor, bezplatné
+            e-maily mají hodinový limit, zbytečně neklikejte opakovaně.
+          </p>
+        </div>
         <p className="mt-4 text-sm text-muted">
           Potvrzeno?{" "}
           <Link to="/prihlaseni" className="font-semibold text-primary hover:underline">

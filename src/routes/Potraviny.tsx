@@ -39,6 +39,10 @@ import { efektivniAlergieProfilu, nactiProfil } from "@/lib/data/profil";
 import { zapisDoDeniku, type NovaPoznamka } from "@/lib/data/denik";
 import { nactiStalice, prepnoutStalici } from "@/lib/data/spiz";
 import { obsahujeAlergen } from "@/lib/generator/generator";
+import { CenovaBadge } from "@/components/potraviny/CenovaBadge";
+import { CenovaHistorie } from "@/components/potraviny/CenovaHistorie";
+import { klasifikujCenu, type CenovyBadge } from "@/lib/cenoveInsighty";
+import { klicStatistiky, nactiCenoveStatistiky } from "@/lib/data/cenove-insighty";
 
 /**
  * Katalog potravin – živá data z `aktualni_ceny` (včetně slev a obchodu),
@@ -191,6 +195,9 @@ export function Potraviny() {
   const [jenSlevy, setJenSlevy] = useState(
     () => new URLSearchParams(window.location.search).get("slevy") === "1",
   );
+  const [jenSkutecne, setJenSkutecne] = useState(
+    () => new URLSearchParams(window.location.search).get("skutecne") === "1",
+  );
   // rychlé čipy (Zero / High protein) – doplňkový filtr nad běžnými
   const [cipy, setCipy] = useState<Set<Cip>>(new Set());
   const prepnoutCip = (k: Cip) =>
@@ -219,10 +226,11 @@ export function Potraviny() {
     nastav("dotaz", hledatOdlozene.trim() || null);
     nastav("kategorie", kategorie !== "vse" ? kategorie : null);
     nastav("slevy", jenSlevy ? "1" : null);
+    nastav("skutecne", jenSkutecne ? "1" : null);
     nastav("razeni", razeni !== "relevance" ? razeni : null);
     const qs = p.toString();
     history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
-  }, [hledatOdlozene, kategorie, jenSlevy, razeni]);
+  }, [hledatOdlozene, kategorie, jenSlevy, jenSkutecne, razeni]);
   const [formZobrazen, setFormZobrazen] = useState(false);
   const [editovana, setEditovana] = useState<KatalogPotravina | null>(null);
 
@@ -236,18 +244,19 @@ export function Potraviny() {
   const [limitZobrazeni, setLimitZobrazeni] = useState(DAVKA_ZOBRAZENI);
   useEffect(
     () => setLimitZobrazeni(DAVKA_ZOBRAZENI),
-    [hledatOdlozene, kategorie, jenSlevy, razeni, cipy],
+    [hledatOdlozene, kategorie, jenSlevy, jenSkutecne, razeni, cipy],
   );
   const filtrServer = useMemo(
     () => ({
       dotaz: hledatOdlozene,
       kategorie,
       jenSlevy,
+      jenSkutecne,
       zero: cipy.has("zero"),
       protein: cipy.has("protein"),
       razeni,
     }),
-    [hledatOdlozene, kategorie, jenSlevy, cipy, razeni],
+    [hledatOdlozene, kategorie, jenSlevy, jenSkutecne, cipy, razeni],
   );
   const dotaz = useQuery({
     queryKey: ["katalog_stranka", filtrServer, limitZobrazeni],
@@ -261,6 +270,24 @@ export function Potraviny() {
     staleTime: 60_000,
   });
   const pocetSlev = dotazSlev.data?.celkem ?? 0;
+
+  // rozbalení řádku s cenovou historií – jediná otevřená potravina naráz
+  const [otevrenaId, setOtevrenaId] = useState<string | null>(null);
+  // cenové statistiky pro viditelnou stránku – jediná dávková query,
+  // žádné N+1 per řádek. Badge se počítá čistou funkcí z lib/cenoveInsighty.
+  const zobrazenoIds = useMemo(
+    () => (dotaz.data?.radky ?? []).map((r) => r.id),
+    [dotaz.data],
+  );
+  const dotazStatistiky = useQuery({
+    queryKey: ["cenove-statistiky", zobrazenoIds],
+    queryFn: () => nactiCenoveStatistiky(zobrazenoIds),
+    enabled: zobrazenoIds.length > 0,
+    staleTime: 10 * 60_000,
+  });
+  const statistiky = dotazStatistiky.data ?? new Map();
+  const insightPro = (p: KatalogPotravina) =>
+    klasifikujCenu(p.aktualniCena, p.sleva, statistiky.get(klicStatistiky(p.id, p.obchod)));
 
   const zobrazeno = dotaz.data?.radky ?? [];
   const celkemFiltrovano = dotaz.data?.celkem ?? 0;
@@ -328,6 +355,20 @@ export function Potraviny() {
           <Tag className="size-4" />
           Ve slevě{pocetSlev > 0 ? ` (${pocetSlev})` : ""}
         </button>
+        <button
+          type="button"
+          onClick={() => setJenSkutecne((s) => !s)}
+          aria-pressed={jenSkutecne}
+          title="Jen slevy ověřené cenovou historií – cena je skutečně pod historickým průměrem obchodu"
+          className={
+            jenSkutecne
+              ? "inline-flex h-10 items-center gap-1.5 rounded-lg border border-accent bg-accent px-3 text-sm font-semibold text-accent-ink focus-visible:outline-2 focus-visible:outline-primary"
+              : "inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-sm font-medium text-muted transition-colors hover:border-accent/60 hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
+          }
+        >
+          <Sparkles className="size-4" aria-hidden />
+          Pouze skutečné slevy
+        </button>
         <Select
           value={razeni}
           onChange={(e) => setRazeni(e.target.value as RazeniKatalogu)}
@@ -388,6 +429,9 @@ export function Potraviny() {
             <KartaPotraviny
               key={p.id}
               p={p}
+              insight={insightPro(p)}
+              otevrena={otevrenaId === p.id}
+              naPrepnuti={() => setOtevrenaId((s) => (s === p.id ? null : p.id))}
               uzivatelId={uzivatel?.id ?? null}
               mojeAlergie={mojeAlergie}
               pripnuta={stalice.has(p.id)}
@@ -405,6 +449,7 @@ export function Potraviny() {
               setHledat("");
               setKategorie("vse");
               setJenSlevy(false);
+                      setJenSkutecne(false);
               setRazeni("relevance");
             }}
           />
@@ -439,6 +484,9 @@ export function Potraviny() {
               <RadekPotraviny
                 key={p.id}
                 p={p}
+                insight={insightPro(p)}
+                otevrena={otevrenaId === p.id}
+                naPrepnuti={() => setOtevrenaId((s) => (s === p.id ? null : p.id))}
                 uzivatelId={uzivatel?.id ?? null}
                 mojeAlergie={mojeAlergie}
                 pripnuta={stalice.has(p.id)}
@@ -458,6 +506,7 @@ export function Potraviny() {
                       setHledat("");
                       setKategorie("vse");
                       setJenSlevy(false);
+                      setJenSkutecne(false);
                       setRazeni("relevance");
                     }}
                   />
@@ -638,6 +687,9 @@ function RadekPotraviny({
   naStalici,
   naUpravu,
   zaBaleni = false,
+  insight = null,
+  otevrena = false,
+  naPrepnuti,
 }: {
   p: KatalogPotravina;
   uzivatelId: string | null;
@@ -646,6 +698,9 @@ function RadekPotraviny({
   naStalici?: () => void;
   naUpravu: () => void;
   zaBaleni?: boolean;
+  insight?: CenovyBadge | null;
+  otevrena?: boolean;
+  naPrepnuti?: () => void;
 }) {
   const mapovaniZnacek = useMapovaniZnacek();
   const jenVObchode = obchodProZnacku(p.znacka ?? null, mapovaniZnacek);
@@ -655,7 +710,14 @@ function RadekPotraviny({
   const faktor = zaBaleni && p.baleniG && p.baleniG > 0 ? p.baleniG / 100 : 1;
 
   return (
-    <tr className="border-b border-border/60 last:border-0 hover:bg-surface-2/50">
+    <>
+    <tr
+      onClick={naPrepnuti}
+      className={cn(
+        "border-b border-border/60 last:border-0 hover:bg-surface-2/50",
+        naPrepnuti && "cursor-pointer",
+      )}
+    >
       <td className="px-4 py-2.5">
         <MiniaturaPotraviny obrazek={p.obrazek} velikost="size-8" inline />
         {naStalici !== undefined && (
@@ -672,6 +734,7 @@ function RadekPotraviny({
                 : ""}
             </Badge>
           )}
+          {insight && <CenovaBadge badge={insight} />}
           {vlastni && <Badge tono="primary">Vlastní</Badge>}
           {p.kalorie <= 0 && <Badge tono="neutral">bez nutric</Badge>}
           {p.zdrojCeny === null && <Badge tono="neutral">odhad ceny</Badge>}
@@ -732,7 +795,7 @@ function RadekPotraviny({
         })()}
       </td>
       {uzivatelId !== null && (
-        <td className="px-4 py-2.5 text-right">
+        <td className="px-4 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
           <span className="inline-flex items-center">
             <TlacitkoRychlyZapis p={p} />
             {vlastni && <AkcePotraviny p={p} naUpravu={naUpravu} />}
@@ -740,6 +803,14 @@ function RadekPotraviny({
         </td>
       )}
     </tr>
+    {otevrena && (
+      <tr className="border-b border-border/60 bg-surface-2/30">
+        <td colSpan={8} className="px-4 py-3">
+          <CenovaHistorie foodId={p.id} aktualniCena={p.aktualniCena} baleniG={p.baleniG ?? null} />
+        </td>
+      </tr>
+    )}
+    </>
   );
 }
 
@@ -752,6 +823,9 @@ function KartaPotraviny({
   naStalici,
   naUpravu,
   zaBaleni = false,
+  insight = null,
+  otevrena = false,
+  naPrepnuti,
 }: {
   p: KatalogPotravina;
   uzivatelId: string | null;
@@ -760,6 +834,9 @@ function KartaPotraviny({
   naStalici?: () => void;
   naUpravu: () => void;
   zaBaleni?: boolean;
+  insight?: CenovyBadge | null;
+  otevrena?: boolean;
+  naPrepnuti?: () => void;
 }) {
   const mapovaniZnacek = useMapovaniZnacek();
   const jenVObchode = obchodProZnacku(p.znacka ?? null, mapovaniZnacek);
@@ -769,7 +846,10 @@ function KartaPotraviny({
   const faktor = zaBaleni && p.baleniG && p.baleniG > 0 ? p.baleniG / 100 : 1;
 
   return (
-    <Card className="p-3">
+    <Card
+      onClick={naPrepnuti}
+      className={cn("p-3", naPrepnuti && "cursor-pointer")}
+    >
       <div className="flex items-start gap-3">
         <MiniaturaPotraviny obrazek={p.obrazek} velikost="size-12" ikona={Ikona} />
         <div className="min-w-0 flex-1">
@@ -798,6 +878,7 @@ function KartaPotraviny({
                   : ""}
               </Badge>
             )}
+            {insight && <CenovaBadge badge={insight} />}
             {vlastni && <Badge tono="primary">Vlastní</Badge>}
             {p.kalorie <= 0 && <Badge tono="neutral">bez nutric</Badge>}
             {p.zdrojCeny === null && <Badge tono="neutral">odhad ceny</Badge>}
@@ -840,12 +921,17 @@ function KartaPotraviny({
             </span>
           </div>
           {uzivatelId !== null && (
-            <div className="mt-2 flex justify-end">
+            <div className="mt-2 flex justify-end" onClick={(e) => e.stopPropagation()}>
               <TlacitkoRychlyZapis p={p} />
             </div>
           )}
         </div>
       </div>
+      {otevrena && (
+        <div className="mt-3 border-t border-border/60 pt-3" onClick={(e) => e.stopPropagation()}>
+          <CenovaHistorie foodId={p.id} aktualniCena={p.aktualniCena} baleniG={p.baleniG ?? null} />
+        </div>
+      )}
     </Card>
   );
 }

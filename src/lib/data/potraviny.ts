@@ -93,6 +93,7 @@ export interface KatalogFiltrServer {
   dotaz?: string;
   kategorie?: string;
   jenSlevy?: boolean;
+  jenSkutecne?: boolean;
   zero?: boolean;
   protein?: boolean;
   razeni?: string;
@@ -119,6 +120,7 @@ export async function nactiKatalogStranku(
     p_dotaz: filtr.dotaz?.trim() || null,
     p_kategorie: filtr.kategorie && filtr.kategorie !== "vse" ? filtr.kategorie : null,
     p_jen_slevy: filtr.jenSlevy ?? false,
+    p_jen_skutecne: filtr.jenSkutecne ?? false,
     p_zero: filtr.zero ?? false,
     p_protein: filtr.protein ?? false,
     p_razeni: filtr.razeni ?? "relevance",

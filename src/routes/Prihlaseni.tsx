@@ -6,6 +6,7 @@ import { Input, Label } from "@/components/ui/Input";
 import { useAuth } from "@/lib/auth";
 import { useTitulek } from "@/lib/titulky";
 import { AuthShell } from "@/components/layout/AuthShell";
+import { TlacitkoZnovuOvereni } from "@/components/auth/TlacitkoZnovuOvereni";
 
 /** Přihlášení e-mailem a heslem (Supabase Auth). */
 export function Prihlaseni() {
@@ -18,6 +19,7 @@ export function Prihlaseni() {
   const [email, setEmail] = useState("");
   const [heslo, setHeslo] = useState("");
   const [chyba, setChyba] = useState<string | null>(null);
+  const [nepotvrzenyEmail, setNepotvrzenyEmail] = useState(false);
   const [odesilam, setOdesilam] = useState(false);
 
   if (!nacitaSe && uzivatel) {
@@ -27,11 +29,13 @@ export function Prihlaseni() {
   async function odeslat(e: FormEvent) {
     e.preventDefault();
     setChyba(null);
+    setNepotvrzenyEmail(false);
     setOdesilam(true);
     const vysledek = await prihlasit(email.trim(), heslo);
     setOdesilam(false);
     if (vysledek.chyba) {
       setChyba(vysledek.chyba);
+      setNepotvrzenyEmail(vysledek.nepotvrzenyEmail === true);
       return;
     }
     toast.success("Přihlášení proběhlo úspěšně.");
@@ -79,6 +83,9 @@ export function Prihlaseni() {
 
         {chyba && (
           <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{chyba}</p>
+        )}
+        {nepotvrzenyEmail && (
+          <TlacitkoZnovuOvereni email={email.trim()} />
         )}
 
         <Button type="submit" className="w-full" disabled={odesilam}>

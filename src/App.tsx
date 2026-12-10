@@ -14,6 +14,7 @@ import { VyzadujePrihlaseni } from "@/components/layout/VyzadujePrihlaseni";
 import { Nenalezeno } from "@/routes/Nenalezeno";
 import { Podminky, Soukromi } from "@/routes/Pravni";
 import { CilPruvodce } from "@/routes/CilPruvodce";
+import { AuthCallback } from "@/routes/AuthCallback";
 import { Skeleton } from "@/components/ui/Nacitani";
 import { lazyRoute } from "@/lib/lazyRoute";
 
@@ -56,6 +57,7 @@ export default function App() {
           <Route path="/registrace" element={<Registrace />} />
           <Route path="/obnoveni-hesla" element={<ObnoveniHesla />} />
           <Route path="/nove-heslo" element={<NoveHeslo />} />
+          <Route path="/auth/callback" element={<AuthCallback />} />
 
           {/* aplikace se shellem */}
           <Route element={<Layout />}>
