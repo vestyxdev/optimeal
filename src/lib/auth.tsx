@@ -21,8 +21,10 @@ interface AuthStav {
   nacitaSe: boolean;
   /** false = aplikace běží bez Supabase klíčů (demo) */
   authDostupne: boolean;
-  prihlasit: (email: string, heslo: string) => Promise<{ chyba?: string }>;
+  prihlasit: (email: string, heslo: string) => Promise<{ chyba?: string; nepotvrzenyEmail?: boolean }>;
   registrovat: (email: string, heslo: string) => Promise<{ chyba?: string; cekaNaEmail?: boolean }>;
+  /** Znovu pošle ověřovací e-mail po registraci (signup resend). */
+  znovuOdeslatOvereni: (email: string) => Promise<{ chyba?: string }>;
   /** Pošle odkaz na nastavení nového hesla (obnovený přístup). */
   obnovitHeslo: (email: string) => Promise<{ chyba?: string }>;
   /** Nastaví nové heslo v recovery session (po kliknutí na odkaz z e-mailu). */
@@ -35,6 +37,7 @@ const AuthKontext = createContext<AuthStav>({
   nacitaSe: false,
   authDostupne: false,
   prihlasit: async () => ({ chyba: "Auth není nakonfigurováno" }),
+  znovuOdeslatOvereni: async () => ({ chyba: "Auth není nakonfigurováno" }),
   registrovat: async () => ({ chyba: "Auth není nakonfigurováno" }),
   obnovitHeslo: async () => ({ chyba: "Auth není nakonfigurováno" }),
   ulozitNoveHeslo: async () => ({ chyba: "Auth není nakonfigurováno" }),
@@ -109,15 +112,34 @@ export function AuthPoskytovatel({ children }: { children: ReactNode }) {
     prihlasit: async (email, heslo) => {
       if (!supabase) return { chyba: "Aplikace není připojena k Supabase." };
       const { error } = await supabase.auth.signInWithPassword({ email, password: heslo });
-      if (error) return { chyba: prelozAuthChybu(error.message) };
+      if (error) {
+        return {
+          chyba: prelozAuthChybu(error.message),
+          nepotvrzenyEmail: error.message.includes("Email not confirmed"),
+        };
+      }
       return {};
     },
     registrovat: async (email, heslo) => {
       if (!supabase) return { chyba: "Aplikace není připojena k Supabase." };
-      const { data, error } = await supabase.auth.signUp({ email, password: heslo });
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password: heslo,
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      });
       if (error) return { chyba: prelozAuthChybu(error.message) };
       // bez session čeká registrace na potvrzovací e-mail
       return { cekaNaEmail: data.session === null };
+    },
+    znovuOdeslatOvereni: async (email) => {
+      if (!supabase) return { chyba: "Aplikace není připojena k Supabase." };
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      });
+      if (error) return { chyba: prelozAuthChybu(error.message) };
+      return {};
     },
     obnovitHeslo: async (email) => {
       if (!supabase) return { chyba: "Aplikace není připojena k Supabase." };
@@ -193,7 +215,9 @@ function prelozAuthChybu(zprava: string): string {
     return "Heslo musí mít alespoň 6 znaků.";
   if (zprava.includes("Email not confirmed"))
     return "Nejdřív potvrďte e-mail přes odkaz, který jsme vám poslali.";
-  if (zprava.includes("rate limit"))
-    return "Zkuste to prosím za chvíli (moc pokusů).";
+  if (zprava.includes("rate limit") || zprava.includes("429"))
+    return "E-maily teď chvíli nepůjdou posílat – bezplatný e-mailový limit je jen pár zpráv za hodinu. Zkuste to za hodinu, nebo napište podpoře.";
+  if (zprava.includes("redirect") && zprava.includes("not allowed"))
+    return "Ověřovací odkaz není povolený v nastavení Supabase (Redirect URLs) – kontaktujte podporu.";
   return "Přihlášení/registrace se nepodařila: " + zprava;
 }
