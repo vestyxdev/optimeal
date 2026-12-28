@@ -1,0 +1,30 @@
+# Denní údržba cenové historie: agregace dokončených dní do price_history_daily,
+# retenční mazání ověřeně zastoupených syrových řádků a monitoring velikosti DB.
+# Idempotentní z principu – opakovaný běh nic nezmění. Selhání = e-mail,
+# takže růst databáze přestane být překvapení (prosinec 2026: 94 MB archiv
+# za 3 týdny, objeveno náhodou při ručním auditu).
+# Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+name: Retence cenové historie
+
+on:
+  schedule:
+    - cron: "30 22 * * *"  # denně 22:30 UTC – po dedupe, po večerním asortimentu
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r scraper/requirements.txt
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python -m scraper.retence_cen
