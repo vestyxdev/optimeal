@@ -96,10 +96,10 @@ export function Registrace() {
             type="password"
             autoComplete="new-password"
             required
-            minLength={6}
+            minLength={8}
             value={heslo}
             onChange={(e) => setHeslo(e.target.value)}
-            placeholder="alespoň 6 znaků"
+            placeholder="alespoň 8 znaků"
           />
         </div>
         <div>

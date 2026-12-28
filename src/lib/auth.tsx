@@ -212,12 +212,24 @@ function prelozAuthChybu(zprava: string): string {
   if (zprava.includes("User already registered"))
     return "Tento e-mail je už registrovaný. Zkuste se přihlásit.";
   if (zprava.includes("Password should be at least"))
-    return "Heslo musí mít alespoň 6 znaků.";
+    return "Heslo musí mít alespoň 8 znaků.";
   if (zprava.includes("Email not confirmed"))
     return "Nejdřív potvrďte e-mail přes odkaz, který jsme vám poslali.";
   if (zprava.includes("rate limit") || zprava.includes("429"))
     return "E-maily teď chvíli nepůjdou posílat – bezplatný e-mailový limit je jen pár zpráv za hodinu. Zkuste to za hodinu, nebo napište podpoře.";
   if (zprava.includes("redirect") && zprava.includes("not allowed"))
     return "Ověřovací odkaz není povolený v nastavení Supabase (Redirect URLs) – kontaktujte podporu.";
-  return "Přihlášení/registrace se nepodařila: " + zprava;
+  if (zprava.includes("Token has expired") || zprava.includes("token is invalid") || zprava.includes("invalid token"))
+    return "Odkaz už vypršel nebo byl použitý. Požádejte si o nový.";
+  if (zprava.includes("Invalid email") || zprava.includes("valid email"))
+    return "Zadaná e-mailová adresa není platná.";
+  if (zprava.includes("New password should be different"))
+    return "Nové heslo musí být jiné než to původní.";
+  if (zprava.includes("same password"))
+    return "Nové heslo musí být jiné než to původní.";
+  if (zprava.includes("too weak") || zprava.includes("weak password"))
+    return "Heslo je příliš slabé – zkuste delší kombinaci písmen a číslic.";
+  // fallback: detail zůstane v logu, uživatel uvidí českou obecnou zprávu
+  logChyba(new Error(zprava), { zdroj: "auth", misto: "neznama-chyba" });
+  return "Operace se nepodařila. Zkuste to prosím znovu – když problém trvá, napište podpoře.";
 }

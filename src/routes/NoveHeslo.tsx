@@ -66,7 +66,7 @@ export function NoveHeslo() {
         <p className="mt-6 text-sm text-muted">Ověřuji odkaz…</p>
       ) : pripraveno ? (
         <>
-          <p className="mt-1 text-sm text-muted">Zvolte si nové heslo (alespoň 6 znaků).</p>
+          <p className="mt-1 text-sm text-muted">Zvolte si nové heslo (alespoň 8 znaků).</p>
           <form onSubmit={odeslat} className="mt-6 space-y-4">
             <div>
               <Label htmlFor="heslo">Nové heslo</Label>
@@ -75,10 +75,10 @@ export function NoveHeslo() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={8}
                 value={heslo}
                 onChange={(e) => setHeslo(e.target.value)}
-                placeholder="alespoň 6 znaků"
+                placeholder="alespoň 8 znaků"
               />
             </div>
             <div>
