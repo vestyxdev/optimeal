@@ -42,4 +42,6 @@ scripts/_tmp_*
 
 # OFF bulk dump cache (8 GB parquet + extraction)
 .cache/
-`nbackups/
+
+# lokalni zaloha price_history pred konsolidaci (produkcni data, ne do repa)
+backups/

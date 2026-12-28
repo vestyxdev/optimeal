@@ -115,8 +115,8 @@ function SekceZabezpeceni() {
 
   async function zmenitHeslo(e: React.FormEvent) {
     e.preventDefault();
-    if (heslo1.length < 6) {
-      toast.error("Heslo musí mít alespoň 6 znaků.");
+    if (heslo1.length < 8) {
+      toast.error("Heslo musí mít alespoň 8 znaků.");
       return;
     }
     if (heslo1 !== heslo2) {
@@ -151,7 +151,7 @@ function SekceZabezpeceni() {
             id="nast-heslo1"
             type="password"
             autoComplete="new-password"
-            minLength={6}
+            minLength={8}
             required
             value={heslo1}
             onChange={(e) => setHeslo1(e.target.value)}
@@ -163,7 +163,7 @@ function SekceZabezpeceni() {
             id="nast-heslo2"
             type="password"
             autoComplete="new-password"
-            minLength={6}
+            minLength={8}
             required
             value={heslo2}
             onChange={(e) => setHeslo2(e.target.value)}
