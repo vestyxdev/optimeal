@@ -10,7 +10,11 @@ export interface CenovaStatistika {
   avgCena: number;
   minCena: number;
   maxCena: number;
+  /** počet cenových epizod/agregátů */
   bodu: number;
+  /** pokrytí historie ve dnech – od dedupe epizod klíčové pro eligibilitu:
+   *  stabilní cena má 1 epizodu, ale desítky dní pozorování */
+  dnu?: number;
 }
 
 export type TypCenovehoBadge =
@@ -45,7 +49,13 @@ export function klasifikujCenu(
   deklarovanaSleva: boolean,
   stat: CenovaStatistika | null | undefined,
 ): CenovyBadge | null {
-  if (!stat || stat.bodu < 2 || !(aktualniCena > 0) || !(stat.avgCena > 0)) {
+  if (!stat || !(aktualniCena > 0) || !(stat.avgCena > 0)) {
+    return null;
+  }
+  // eligibilita: 2+ epizody NEBO pozorování na 2+ různých dnech.
+  // Před dedupí epizod (0078) bylo bodu >= 2 totéž; po ní by stabilní
+  // cena s jedinou epizodou badge ztratila, i když ji známe týdny.
+  if (stat.bodu < 2 && (stat.dnu ?? 0) < 2) {
     return null;
   }
   const { avgCena, minCena, maxCena, bodu } = stat;

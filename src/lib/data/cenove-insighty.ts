@@ -28,7 +28,7 @@ export async function nactiCenoveStatistiky(foodIds: string[]): Promise<Statisti
     const ids = foodIds.slice(i, i + 100);
     const { data, error } = await supabase
       .from("cenove_statistiky")
-      .select("food_id, obchod, avg_cena, min_cena, max_cena, bodu")
+      .select("food_id, obchod, avg_cena, min_cena, max_cena, bodu, dnu")
       .in("food_id", ids);
     if (error) {
       // view chybí v DB (migrace nenasazená) – badge prostě nejsou,
@@ -42,6 +42,7 @@ export async function nactiCenoveStatistiky(foodIds: string[]): Promise<Statisti
         minCena: Number(r.min_cena),
         maxCena: Number(r.max_cena),
         bodu: Number(r.bodu),
+        dnu: Number(r.dnu),
       });
     }
   }
@@ -55,11 +56,13 @@ export interface BodHistorie {
   jeSleva: boolean;
 }
 
-/** Časová řada cen jedné potraviny – pro sparkline v detailu. */
+/** Časová řada cen jedné potraviny – pro sparkline v detailu.
+ *  Čte price_history_series: syrové epizody + denní agregáty starých dní,
+ *  takže graf funguje i po retenčním komprimování archivu. */
 export async function nactiCenovouHistorii(foodId: string): Promise<BodHistorie[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
-    .from("price_history")
+    .from("price_history_series")
     .select("pozorovano_at, cena, je_sleva, retailers(nazev)")
     .eq("food_id", foodId)
     .gt("cena", 0)

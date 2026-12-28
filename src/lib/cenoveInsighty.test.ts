@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { badgeText, klasifikujCenu, type CenovaStatistika } from "./cenoveInsighty";
 
-const stat = (avg: number, min: number, max: number, bodu = 4): CenovaStatistika => ({
-  avgCena: avg, minCena: min, maxCena: max, bodu,
+const stat = (avg: number, min: number, max: number, bodu = 4, dnu = 4): CenovaStatistika => ({
+  avgCena: avg, minCena: min, maxCena: max, bodu, dnu,
 });
 
 describe("klasifikujCenu", () => {
   it("nedá badge při méně než 2 bodech", () => {
-    expect(klasifikujCenu(10, true, stat(20, 15, 25, 1))).toBeNull();
+    expect(klasifikujCenu(10, true, stat(20, 15, 25, 1, 1))).toBeNull();
+  });
+
+  it("1 epizoda ale 20 dní pozorování → badge je (dedupe semantika)", () => {
+    // stabilní cena: po dedupe epizod má bodu=1, dnu=20 – historie je bohatá
+    expect(klasifikujCenu(10, true, stat(20, 15, 25, 1, 20))?.typ).toBe("nejnizsi_cena");
+  });
+
+  it("1 epizoda a 1 den → badge není (skutečně málo dat)", () => {
+    expect(klasifikujCenu(10, true, stat(20, 15, 25, 1, 1))).toBeNull();
   });
 
   it("nedá badge bez statistiky nebo při nulové ceně", () => {
