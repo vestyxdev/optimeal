@@ -18,7 +18,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 os.chdir(os.path.join(os.path.dirname(__file__), ".."))
 
 REF = "gduquvqofcohbjzzsicb"
-DIST = os.path.join("supabase", "emails", "dist")
+DIST = os.path.join("supabase", "emails")
 
 # mapování šablona → (klíč předmětu v auth config, klíč obsahu, předmět)
 SABLONY = {
